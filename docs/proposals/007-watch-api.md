@@ -204,8 +204,8 @@ and keep serving `table.Config.AppliedIndexListener` from it.
 
 ### Catch-up from the MVCC store
 
-Add `NewMVCCSeqnoRangeFilter(lower, upper)` beside the existing GC filter in
-`pebble/block_property.go`, and a watch-scan lookup handled by `FSM.Lookup`:
+Filter with `NewMVCCUserSeqnoRangeFilter(lower, upper)` from
+`pebble/block_property.go`, and add a watch-scan lookup handled by `FSM.Lookup`:
 
 1. Take a Pebble snapshot and read the applied index and history floor from
    it. If the requested start is at or below the floor, return a compacted
