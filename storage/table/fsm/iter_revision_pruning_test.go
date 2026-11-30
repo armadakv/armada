@@ -318,3 +318,26 @@ func TestRangeLookupMinCreateRevisionSkipsTablesWithOnlyUpdates(t *testing.T) {
 	require.Less(t, byCreate*10, fullAccesses, "the old table must be skipped")
 	require.Less(t, byCreate, byMod, "the table with only updates must be skipped as well")
 }
+
+// The pruning tests open their database with automatic compactions disabled; this one checks that
+// the production open path records the properties the filters read.
+func TestOpenDBRecordsRevisionBlockProperties(t *testing.T) {
+	p := emptySM()
+	defer func() { require.NoError(t, p.Close()) }()
+	db := p.pebble.Load()
+	applyEntries(p, putEntry(1, []byte("key"), []byte("value")))
+	require.NoError(t, db.Flush())
+
+	tables, err := db.SSTables(pebble.WithProperties())
+	require.NoError(t, err)
+	n := 0
+	for _, level := range tables {
+		for _, table := range level {
+			n++
+			for _, name := range []string{"armada.mvcc.seqno.user", "armada.mvcc.create.user"} {
+				require.Contains(t, table.Properties.UserProperties, name, "table %s", table.FileNum)
+			}
+		}
+	}
+	require.Positive(t, n)
+}
