@@ -46,10 +46,8 @@ By sorting the inverted sequence numbers lexicographically, Pebble natively surf
 The V2 schema deeply integrates with Pebble's internal structures to optimize reads:
 
 * **Prefix Extraction:** Armada configures Pebble's `Split` function to separate the prefix (everything up to and including the null separator) from the 17-byte metadata suffix. Bare scan bounds use the same unsuffixed prefix, allowing `NextPrefix()` to skip older versions of a user key.
-* **Block Properties:** Armada implements a custom Pebble block property collector (`armada.mvcc.seqno`). It tracks the `[min, max)` interval of MVCC seqnos present in each SST block and table. This enables powerful optimizations, such as fast garbage collection (GC) and efficient filtering of SSTables that do not contain relevant sequence numbers.
 
 ## Benefits
 
 * **Faster Reads:** The inverted seqno and prefix extraction allow immediate access to the latest version of a key without scanning through old revisions.
 * **Efficient Range Scans:** Range scans can efficiently skip unneeded data, and the null byte separator prevents prefix collision edge cases.
-* **Smart Garbage Collection:** Block-level properties track modification-sequence intervals, allowing GC to skip SST blocks that cannot contain expired versions.
