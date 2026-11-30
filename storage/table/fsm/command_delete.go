@@ -115,9 +115,7 @@ func handleDeleteWithMetadata(ctx *updateContext, del *armadapb.RequestOp_Delete
 				}
 			}
 
-			currentKey := make([]byte, len(iter.Key()))
-			copy(currentKey, iter.Key())
-			if !iterNextUserKey(iter, currentKey) {
+			if !iterNextUserKey(iter) {
 				break
 			}
 		}

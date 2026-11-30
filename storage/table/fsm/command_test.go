@@ -142,7 +142,7 @@ func liveUserKeys(t *testing.T, db pebble.Reader) []liveUserKey {
 			t.Fatalf("liveUserKeys: could not decode key: %v", decErr)
 		}
 		if isTombstone(k) {
-			iterNextUserKey(iter, rawKey)
+			iterNextUserKey(iter)
 			continue
 		}
 		userKey := make([]byte, len(k.Key))
@@ -152,7 +152,7 @@ func liveUserKeys(t *testing.T, db pebble.Reader) []liveUserKey {
 		result = append(result, liveUserKey{key: userKey, value: v})
 
 		// Advance past all older MVCC versions of this user key.
-		iterNextUserKey(iter, rawKey)
+		iterNextUserKey(iter)
 	}
 	return result
 }

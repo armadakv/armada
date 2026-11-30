@@ -67,9 +67,6 @@ records:
 				continue
 			}
 
-			currentKey := make([]byte, len(iter.Key()))
-			copy(currentKey, iter.Key())
-
 			// The seqno of this physical key is the MVCC version (= leaderIndex
 			// at the time of the write). Because higher seqnos sort first within
 			// a prefix, iter.First() / SeekGE always lands on the latest version,
@@ -93,7 +90,7 @@ records:
 			}
 
 			// Skip all remaining MVCC versions of this user key.
-			if !iterNextUserKey(iter, currentKey) {
+			if !iterNextUserKey(iter) {
 				break records
 			}
 		}
@@ -161,10 +158,8 @@ func commandSnapshot(reader pebble.Reader, tableName string, w io.Writer, stopc 
 			}
 			if k.KeyType == key.TypeUser {
 				// Skip tombstoned keys — they have been deleted and must not appear in snapshots.
-				currentKey := make([]byte, len(iter.Key()))
-				copy(currentKey, iter.Key())
 				if isTombstone(k) {
-					iterNextUserKey(iter, currentKey)
+					iterNextUserKey(iter)
 					continue
 				}
 				buffer, err = writeCommand(tableName, k.Key, iter.Value(), k.CreateSeqno, k.Seqno, buffer)
@@ -177,7 +172,7 @@ func commandSnapshot(reader pebble.Reader, tableName string, w io.Writer, stopc 
 				// Skip older MVCC versions of this user key (latest version first).
 				// iterNextUserKey is used instead of NextPrefix because NextPrefix
 				// is disallowed when the iterator has a versioned MVCC upper bound.
-				iterNextUserKey(iter, currentKey)
+				iterNextUserKey(iter)
 			} else {
 				iter.Next()
 			}

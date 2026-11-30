@@ -16,11 +16,9 @@ import (
 // This is equivalent to NextPrefix but works even when NextPrefix is disallowed
 // (e.g. when an upper bound is a versioned MVCC key).
 //
-// The strategy: build a seek key that is the current user-key prefix with the
-// maximum possible seqno suffix (all 0xFF bytes), then call Next() once.  That
-// positions piter on the very first key whose prefix is strictly greater than
-// the current one.
-func iterNextUserKey(piter *pebble.Iterator, _ []byte) bool {
+// V2 keys are advanced with NextPrefix; any other key has a single version, so
+// Next is enough. The iterator is only moved here, nothing is allocated.
+func iterNextUserKey(piter *pebble.Iterator) bool {
 	if piter.Key()[0] != key.V2 {
 		return piter.Next()
 	}
@@ -61,12 +59,10 @@ func iterate(reader pebble.Reader, req *armadapb.RequestOp_Range) (iter.Seq[*arm
 			if err != nil {
 				panic(err)
 			}
-			currentKey := make([]byte, len(piter.Key()))
-			copy(currentKey, piter.Key())
 			// Skip tombstoned keys — they represent MVCC deletes and must not
 			// appear in range query results.
 			if isTombstone(k) {
-				if !iterNextUserKey(piter, currentKey) {
+				if !iterNextUserKey(piter) {
 					yield(response)
 					return
 				}
@@ -79,7 +75,7 @@ func iterate(reader pebble.Reader, req *armadapb.RequestOp_Range) (iter.Seq[*arm
 				panic(err)
 			}
 			if !matchesRevisionBounds(k, req) {
-				if !iterNextUserKey(piter, currentKey) {
+				if !iterNextUserKey(piter) {
 					yield(response)
 					return
 				}
@@ -109,7 +105,7 @@ func iterate(reader pebble.Reader, req *armadapb.RequestOp_Range) (iter.Seq[*arm
 			// positioning the iterator on the first entry of the next distinct
 			// user key prefix.  This works even when NextPrefix is disallowed
 			// by pebble (e.g. when the upper bound is a versioned MVCC key).
-			if !iterNextUserKey(piter, currentKey) {
+			if !iterNextUserKey(piter) {
 				yield(response)
 				return
 			}

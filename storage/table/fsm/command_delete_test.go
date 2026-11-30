@@ -184,8 +184,7 @@ func Test_handleDeleteAllPreservesSystemState(t *testing.T) {
 		r.Equal(deleteLeaderIndex, decoded.Seqno)
 		r.True(isTombstone(decoded))
 		latestVersions++
-		physicalKey := append([]byte(nil), iter.Key()...)
-		valid = iterNextUserKey(iter, physicalKey)
+		valid = iterNextUserKey(iter)
 	}
 	r.Equal(len(keys), latestVersions)
 }

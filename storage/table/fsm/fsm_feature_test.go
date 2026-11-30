@@ -477,8 +477,7 @@ func generateFiles(t *testing.T, version int, inputCommands []*armadapb.Command)
 			t.Fatal(err)
 		}
 		if decoded.KeyType == key.TypeUser && isTombstone(decoded) {
-			currentKey := append([]byte(nil), iter.Key()...)
-			iterNextUserKey(iter, currentKey)
+			iterNextUserKey(iter)
 			continue
 		}
 		record := outputRecord{
@@ -595,9 +594,7 @@ func testConsistency(t *testing.T, version int) {
 			// If it is a tombstone the key is logically deleted — skip the
 			// entire prefix including any older data versions that follow.
 			if isTombstone(k) {
-				currentKey := make([]byte, len(rawKey))
-				copy(currentKey, rawKey)
-				iterNextUserKey(iter, currentKey)
+				iterNextUserKey(iter)
 				continue
 			}
 			// Live key: include this version in the comparison.
