@@ -104,9 +104,7 @@ func txnCompare(reader pebble.Reader, compare []*armadapb.Compare) (bool, error)
 						return false, err
 					}
 					if isTombstone(k) {
-						currentKey := make([]byte, len(iter.Key()))
-						copy(currentKey, iter.Key())
-						if !iterNextUserKey(iter, currentKey) {
+						if !iterNextUserKey(iter) {
 							break
 						}
 						continue
@@ -119,7 +117,7 @@ func txnCompare(reader pebble.Reader, compare []*armadapb.Compare) (bool, error)
 					if !matched {
 						return false, nil
 					}
-					iterNextUserKey(iter, nil)
+					iterNextUserKey(iter)
 				}
 				if err := iter.Error(); err != nil {
 					return false, err
