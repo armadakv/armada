@@ -8,7 +8,6 @@ import (
 	stderrors "errors"
 	"time"
 
-	rp "github.com/armadakv/armada/pebble"
 	"github.com/armadakv/armada/storage/table/key"
 	"github.com/cockroachdb/pebble/v2"
 )
@@ -94,16 +93,12 @@ func (p *FSM) runGC(db *pebble.DB, gcIndex uint64) error {
 	snap := db.NewSnapshot()
 	defer snap.Close()
 
-	// The MVCC seqno block property filter lets pebble skip entire SST blocks
-	// whose recorded seqno interval does not intersect [0, gcIndex). Blocks
-	// where every key has seqno >= gcIndex contain nothing the GC can touch and
-	// are skipped without even being opened, dramatically reducing I/O for
-	// databases with mostly-recent data.
-	seqnoFilter := rp.NewMVCCSeqnoFilter(gcIndex)
+	// No block property filter here: whether an older version is obsolete depends on
+	// the versions above the horizon, which sit in the blocks such a filter would
+	// skip. A hidden newer version makes the sweep keep an older one it should delete.
 	iter, err := snap.NewIter(&pebble.IterOptions{
-		LowerBound:      minEncodedUserKey,
-		UpperBound:      incrementRightmostByte(append([]byte(nil), maxEncodedUserKey...)),
-		PointKeyFilters: []pebble.BlockPropertyFilter{seqnoFilter},
+		LowerBound: minEncodedUserKey,
+		UpperBound: incrementRightmostByte(append([]byte(nil), maxEncodedUserKey...)),
 	})
 	if err != nil {
 		return err
