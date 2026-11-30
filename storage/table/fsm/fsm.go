@@ -236,6 +236,7 @@ func (p *FSM) openDB(dbdir string) (*pebble.DB, error) {
 		rp.WithCompactionScheduler(p.compactionScheduler.NewScheduler()),
 		rp.WithLogger(p.log),
 		rp.WithEventListener(makeLoggingEventListener(p.log)),
+		rp.WithMVCCBlockPropertyCollector(),
 	)
 }
 

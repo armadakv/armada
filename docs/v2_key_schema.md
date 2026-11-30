@@ -46,6 +46,7 @@ By sorting the inverted sequence numbers lexicographically, Pebble natively surf
 The V2 schema deeply integrates with Pebble's internal structures to optimize reads:
 
 * **Prefix Extraction:** Armada configures Pebble's `Split` function to separate the prefix (everything up to and including the null separator) from the 17-byte metadata suffix. Bare scan bounds use the same unsuffixed prefix, allowing `NextPrefix()` to skip older versions of a user key.
+* **Block Properties:** Two Pebble block property collectors record, for each SST block and table, the `[min, max)` interval of the modification seqnos (`armada.mvcc.seqno.user`) and of the creation revisions (`armada.mvcc.create.user`) of its user keys. System keys do not contribute. Range scans with `min_mod_revision` or `min_create_revision` use them to skip blocks and tables whose keys are all older than the bound. Only lower bounds are pruned: the filters act on every stored version, so with an upper bound a skipped block could hide the newest version of a key and make an older one look current.
 
 ## Benefits
 

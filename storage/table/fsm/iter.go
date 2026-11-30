@@ -7,6 +7,7 @@ import (
 	"iter"
 
 	"github.com/armadakv/armada/armadapb"
+	rp "github.com/armadakv/armada/pebble"
 	"github.com/armadakv/armada/storage/table/key"
 	"github.com/cockroachdb/pebble/v2"
 )
@@ -34,6 +35,14 @@ func iterate(reader pebble.Reader, req *armadapb.RequestOp_Range) (iter.Seq[*arm
 	opts, err := iterOptionsForBounds(req.Key, req.RangeEnd)
 	if err != nil {
 		return nil, err
+	}
+	// Skip blocks and tables whose keys are all older than a lower bound. Safe for lower bounds
+	// only, see NewMinModRevisionFilter and NewMinCreateRevisionFilter: max bounds are not pruned.
+	if req.MinModRevision > 0 {
+		opts.PointKeyFilters = append(opts.PointKeyFilters, rp.NewMinModRevisionFilter(uint64(req.MinModRevision)))
+	}
+	if req.MinCreateRevision > 0 {
+		opts.PointKeyFilters = append(opts.PointKeyFilters, rp.NewMinCreateRevisionFilter(uint64(req.MinCreateRevision)))
 	}
 	fill, sf := iterFuncsFromReq(req)
 	limit := int(req.Limit)
