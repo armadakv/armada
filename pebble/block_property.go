@@ -63,28 +63,6 @@ func NewMVCCSeqnoCollector() func() pebble.BlockPropertyCollector {
 	}
 }
 
-// NewMVCCSeqnoFilter returns a BlockPropertyFilter that, when passed in
-// IterOptions.PointKeyFilters, causes pebble to skip any SST block or table
-// whose recorded seqno interval does not intersect [0, gcIndex). In other
-// words, blocks where every key has seqno >= gcIndex are skipped entirely
-// during a GC sweep — they contain nothing the GC needs to touch.
-//
-// The filter uses the half-open interval [lower, upper):
-//   - lower = 0         → include all seqnos from 0 upward
-//   - upper = gcIndex   → exclude blocks whose minimum seqno >= gcIndex
-//
-// A block is kept when its recorded [blockMin, blockMax) intersects [0, gcIndex),
-// i.e. when blockMin < gcIndex. Blocks where blockMin >= gcIndex (all keys are
-// above the horizon) are skipped.
-func NewMVCCSeqnoFilter(gcIndex uint64) pebble.BlockPropertyFilter {
-	return sstable.NewBlockIntervalFilter(
-		mvccSeqnoPropertyName,
-		0,       // lower bound (inclusive): include seqno 0 and above
-		gcIndex, // upper bound (exclusive): skip blocks with min seqno >= gcIndex
-		nil,     // no suffix replacement
-	)
-}
-
 // WithMVCCBlockPropertyCollector adds the MVCC seqno block property collector
 // to the pebble options, enabling per-block seqno range tracking in all SSTs
 // written by this database instance.
