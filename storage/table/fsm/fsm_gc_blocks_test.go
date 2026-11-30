@@ -26,7 +26,6 @@ func newManualCompactionFSM(t *testing.T) (*FSM, *pebble.DB) {
 	opts := rp.DefaultOptions()
 	opts.FS = p.fs
 	opts.DisableAutomaticCompactions = true
-	opts.BlockPropertyCollectors = append(opts.BlockPropertyCollectors, rp.NewMVCCSeqnoCollector())
 	db, err := pebble.Open(filepath.Join(p.dirname, "manual-compactions"), opts)
 	require.NoError(t, err)
 	p.pebble.Store(db)
