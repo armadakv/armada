@@ -12,6 +12,8 @@ import (
 	serrors "github.com/armadakv/armada/storage/errors"
 	"github.com/armadakv/armada/storage/table/key"
 	"github.com/armadakv/armada/storage/watch"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 // WatchService registers watchers on tables.
@@ -27,7 +29,31 @@ type WatchServer struct {
 	// SinkLimit is the number of event bytes queued per stream before its
 	// watchers are considered too slow. Zero uses watch.DefaultSinkLimit.
 	SinkLimit int
+
+	stopOnce sync.Once
+	stopped  chan struct{}
 }
+
+func (s *WatchServer) stopCh() chan struct{} {
+	s.stopOnce.Do(func() { s.stopped = make(chan struct{}) })
+	return s.stopped
+}
+
+// Stop ends every open Watch stream with codes.Unavailable, so that clients
+// resume on another node, and refuses new ones. Call it before stopping the
+// gRPC server: a graceful stop waits for every RPC to return, and a watch
+// stream does not return on its own.
+func (s *WatchServer) Stop() {
+	ch := s.stopCh()
+	select {
+	case <-ch:
+	default:
+		close(ch)
+	}
+}
+
+// errWatchStopped is returned to streams ended by Stop.
+var errWatchStopped = status.Error(codes.Unavailable, "server is shutting down")
 
 // Watch implements the Watch service. Create and cancel requests are handled
 // in order as they arrive; responses of all watchers on the stream are sent
@@ -36,8 +62,21 @@ func (s *WatchServer) Watch(srv armadapb.Watch_WatchServer) error {
 	if s.Watches == nil {
 		return s.UnimplementedWatchServer.Watch(srv)
 	}
+	stop := s.stopCh()
+	select {
+	case <-stop:
+		return errWatchStopped
+	default:
+	}
 	ctx, cancel := context.WithCancel(srv.Context())
 	defer cancel()
+	go func() {
+		select {
+		case <-stop:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
 
 	st := &watchStream{
 		server:   s,
@@ -58,6 +97,11 @@ func (s *WatchServer) Watch(srv armadapb.Watch_WatchServer) error {
 	}()
 
 	err := st.sendLoop(ctx)
+	select {
+	case <-stop:
+		return errWatchStopped
+	default:
+	}
 	select {
 	case rerr := <-recvErr:
 		return rerr
@@ -181,6 +225,8 @@ func (st *watchStream) bind(id int64, w *watch.Watcher) bool {
 	if st.closed {
 		return false
 	}
+	// A missing reservation means the watcher was already canceled and
+	// forgotten; it must not be installed again.
 	if cur, ok := st.watchers[id]; ok && cur == nil {
 		st.watchers[id] = w
 	}
@@ -195,13 +241,15 @@ func (st *watchStream) release(id int64) {
 	}
 }
 
-// forget drops a watcher whose canceled message is being sent.
+// forget drops a watcher whose canceled message is being sent. The entry may
+// still be the reservation of create: the hub can cancel a watcher before
+// create binds it, and the ID must not stay occupied after the client was told
+// the watcher is gone. Rejected creates never get here, so the reservation is
+// this watcher's.
 func (st *watchStream) forget(id int64) {
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	if w, ok := st.watchers[id]; ok && w != nil {
-		delete(st.watchers, id)
-	}
+	delete(st.watchers, id)
 }
 
 func (st *watchStream) cancel(id int64) {

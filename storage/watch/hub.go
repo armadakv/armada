@@ -4,6 +4,7 @@ package watch
 
 import (
 	"sync"
+	"sync/atomic"
 
 	"github.com/armadakv/armada/armadapb"
 	"github.com/armadakv/armada/storage/table/fsm"
@@ -19,6 +20,11 @@ type Hub struct {
 	shardID  uint64
 	table    string
 	registry *Registry
+	// committed is the revision of the last commit the state machine handed
+	// over. The hub loop processes commits asynchronously, so its revision can
+	// trail this one; a watcher created in between must not receive writes
+	// that completed before it was created.
+	committed atomic.Uint64
 
 	// The state machine hands commits over through this queue. When the queue
 	// is full, later commits are folded into an overflow marker, so the apply
@@ -71,6 +77,7 @@ func (h *Hub) Committed(c fsm.Commit) {
 	if h.closing {
 		return
 	}
+	h.committed.Store(c.Revision)
 	if h.overflow || len(h.pending) >= maxPendingCommits {
 		h.overflow = true
 		h.ovRevision = c.Revision
@@ -204,17 +211,21 @@ func (h *Hub) add(opts Options, sink *Sink) (*Watcher, error) {
 		return nil, ErrNotServed
 	}
 	w := newWatcher(h, opts, sink)
+	// Commits the state machine already handed over count as applied even if
+	// the loop has not processed them yet: their events are filtered out by
+	// minRev when they are dispatched.
+	current := max(h.revision, h.committed.Load())
 	switch {
 	case opts.StartRevision == 0:
-		w.minRev = h.revision + 1
-	case opts.StartRevision > h.revision:
+		w.minRev = current + 1
+	case opts.StartRevision > current:
 		w.minRev = opts.StartRevision
 	default:
 		return nil, ErrHistoricalRevision
 	}
 	h.watchers[w] = struct{}{}
 	h.matcher.add(w)
-	sink.Push(Message{WatchID: w.id, ShardID: h.shardID, Revision: h.revision, Created: true})
+	sink.Push(Message{WatchID: w.id, ShardID: h.shardID, Revision: current, Created: true})
 	return w, nil
 }
 

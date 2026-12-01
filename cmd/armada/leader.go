@@ -153,11 +153,12 @@ func leader() error {
 	{
 		// Create API server
 		{
+			watchServer := &armadaserver.WatchServer{Watches: engine}
 			regatta, err := createAPIServer(logger.Named("server.api"), func(r grpc.ServiceRegistrar) {
 				armadapb.RegisterKVServer(r, &armadaserver.KVServer{
 					Storage: engine,
 				})
-				armadapb.RegisterWatchServer(r, &armadaserver.WatchServer{Watches: engine})
+				armadapb.RegisterWatchServer(r, watchServer)
 				armadapb.RegisterClusterServer(r, &armadaserver.ClusterServer{
 					Cluster: engine,
 					Config:  koanfConfigReader,
@@ -183,6 +184,9 @@ func leader() error {
 				}
 			}()
 			defer regatta.Shutdown()
+			// Deferred last so it runs first: the graceful stop above waits for
+			// every RPC, and watch streams only end when told to.
+			defer watchServer.Stop()
 		}
 
 		if k.Bool("replication.enabled") {
