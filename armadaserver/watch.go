@@ -14,6 +14,7 @@ import (
 	"github.com/armadakv/armada/storage/watch"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/encoding/protowire"
 )
 
 // WatchService registers watchers on tables.
@@ -145,8 +146,11 @@ type watchStream struct {
 	watchers map[int64]*watch.Watcher
 	// fragments records the watchers that allow a revision to be split.
 	fragments map[int64]bool
-	nextID    int64
-	closed    bool
+	// tooLargePending records reserved IDs whose watcher produced a revision
+	// that does not fit a response before create bound it.
+	tooLargePending map[int64]bool
+	nextID          int64
+	closed          bool
 }
 
 // recvLoop handles requests until the client closes its side of the stream.
@@ -221,8 +225,13 @@ func (st *watchStream) response(m watch.Message, events []*armadapb.Event, fragm
 // does not, the responses before that revision are returned with ok == false
 // and the watcher has to be canceled.
 func (st *watchStream) responses(m watch.Message) ([]*armadapb.WatchResponse, bool) {
-	limit := st.server.maxResponseSize()
-	if len(m.Events) == 0 || eventsBytes(m.Events) <= limit {
+	if len(m.Events) == 0 {
+		return []*armadapb.WatchResponse{st.response(m, nil, false)}, true
+	}
+	// The limit applies to the whole response: subtract everything but the
+	// events, with the fragment flag set, which is the largest case.
+	limit := st.server.maxResponseSize() - st.response(m, nil, true).SizeVT()
+	if eventsBytes(m.Events) <= limit {
 		return []*armadapb.WatchResponse{st.response(m, m.Events, false)}, true
 	}
 	st.mu.Lock()
@@ -253,11 +262,17 @@ func (st *watchStream) responses(m watch.Message) ([]*armadapb.WatchResponse, bo
 		if !fragments {
 			return res, false
 		}
+		// A single event that does not fit cannot be sent even as a fragment.
+		for _, ev := range rev {
+			if eventBytes(ev) > limit {
+				return res, false
+			}
+		}
 		// Fragments of one revision: all but the last are marked.
 		var part []*armadapb.Event
 		partSize := 0
 		for _, ev := range rev {
-			evSize := ev.SizeVT() + eventFraming
+			evSize := eventBytes(ev)
 			if len(part) > 0 && partSize+evSize > limit {
 				res = append(res, st.response(m, part, true))
 				part, partSize = nil, 0
@@ -271,13 +286,17 @@ func (st *watchStream) responses(m watch.Message) ([]*armadapb.WatchResponse, bo
 	return res, true
 }
 
-// eventFraming approximates the encoding overhead of one event in a response.
-const eventFraming = 8
+// eventBytes is the encoded size of an event in a WatchResponse: its field
+// tag, length prefix and message.
+func eventBytes(ev *armadapb.Event) int {
+	n := ev.SizeVT()
+	return 1 + protowire.SizeVarint(uint64(n)) + n
+}
 
 func eventsBytes(events []*armadapb.Event) int {
 	n := 0
 	for _, ev := range events {
-		n += ev.SizeVT() + eventFraming
+		n += eventBytes(ev)
 	}
 	return n
 }
@@ -296,9 +315,18 @@ func splitByRevision(events []*armadapb.Event) [][]*armadapb.Event {
 }
 
 // tooLarge cancels a watcher whose revision does not fit a response.
+// tooLarge cancels a watcher whose revision does not fit a response. The hub
+// delivers events before create binds the watcher, so the ID may still be a
+// reservation; the cancellation then happens in bind.
 func (st *watchStream) tooLarge(id int64) {
 	st.mu.Lock()
-	w := st.watchers[id]
+	w, reserved := st.watchers[id]
+	if reserved && w == nil {
+		if st.tooLargePending == nil {
+			st.tooLargePending = make(map[int64]bool)
+		}
+		st.tooLargePending[id] = true
+	}
 	st.mu.Unlock()
 	if w != nil {
 		w.CancelWithReason(watch.ReasonResponseTooLarge)
@@ -377,12 +405,18 @@ func (st *watchStream) reserve(id int64, fragment bool) (int64, bool) {
 
 func (st *watchStream) bind(id int64, w *watch.Watcher) bool {
 	st.mu.Lock()
-	defer st.mu.Unlock()
 	if st.closed {
+		st.mu.Unlock()
 		return false
 	}
 	if cur, ok := st.watchers[id]; ok && cur == nil {
 		st.watchers[id] = w
+	}
+	tooLarge := st.tooLargePending[id]
+	delete(st.tooLargePending, id)
+	st.mu.Unlock()
+	if tooLarge {
+		w.CancelWithReason(watch.ReasonResponseTooLarge)
 	}
 	return true
 }

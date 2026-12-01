@@ -12,6 +12,7 @@ import (
 
 	"github.com/armadakv/armada/armadapb"
 	"github.com/armadakv/armada/storage"
+	"github.com/armadakv/armada/storage/table/fsm"
 	"github.com/armadakv/armada/storage/watch"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
@@ -380,12 +381,20 @@ func TestWatchStream_Responses(t *testing.T) {
 	events := []*armadapb.Event{ev("a", 1), ev("b", 1), ev("c", 2), ev("d", 3), ev("e", 3), ev("f", 3)}
 	one := eventsBytes(events[:1])
 
-	newStream := func(limit int, fragments bool) *watchStream {
-		st := &watchStream{server: &WatchServer{Watches: headerOnly{}, MaxResponseSize: limit}, fragments: map[int64]bool{}}
+	// overhead is everything in a response but its events.
+	overhead := (&watchStream{server: &WatchServer{Watches: headerOnly{}}}).response(watch.Message{WatchID: 1, Revision: 3}, nil, true).SizeVT()
+	// newStream returns a stream whose responses hold capacity event bytes.
+	newStream := func(capacity int, fragments bool) *watchStream {
+		st := &watchStream{server: &WatchServer{Watches: headerOnly{}, MaxResponseSize: overhead + capacity}, fragments: map[int64]bool{}}
 		if fragments {
 			st.fragments[1] = true
 		}
 		return st
+	}
+	requireFits := func(limit int, res []*armadapb.WatchResponse) {
+		for i, r := range res {
+			require.LessOrEqual(t, r.SizeVT(), overhead+limit, "response %d exceeds the limit", i)
+		}
 	}
 	revs := func(resp *armadapb.WatchResponse) []int64 {
 		var res []int64
@@ -420,12 +429,21 @@ func TestWatchStream_Responses(t *testing.T) {
 	// With fragments the revision is split, marking all but its last part.
 	res, ok = newStream(2*one, true).responses(watch.Message{WatchID: 1, Revision: 3, Events: events})
 	require.True(t, ok)
+	requireFits(2*one, res)
 	require.Len(t, res, 4)
 	require.Equal(t, []int64{2}, revs(res[1]))
 	require.Equal(t, []int64{3, 3}, revs(res[2]))
 	require.True(t, res[2].Fragment)
 	require.Equal(t, []int64{3}, revs(res[3]))
 	require.False(t, res[3].Fragment)
+
+	// An event that alone exceeds the limit cannot be sent, not even as a
+	// fragment: the watcher is canceled instead of sending it.
+	big := &armadapb.Event{Kv: &armadapb.KeyValue{Key: []byte("big"), Value: make([]byte, 10*one), ModRevision: 4, CreateRevision: 4}}
+	res, ok = newStream(2*one, true).responses(watch.Message{WatchID: 1, Revision: 4, Events: []*armadapb.Event{ev("a", 1), big}})
+	require.False(t, ok)
+	require.Len(t, res, 1, "the revisions before it are still sent")
+	requireFits(2*one, res)
 }
 
 func TestWatchServer_ProgressRequest(t *testing.T) {
@@ -465,4 +483,38 @@ func TestWatchServer_MaxWatchers(t *testing.T) {
 		require.False(t, createWatch(t, stream, &armadapb.WatchCreateRequest{Table: []byte("t"), Key: []byte("a")}).Canceled)
 	}
 	require.True(t, createWatch(t, stream, &armadapb.WatchCreateRequest{Table: []byte("t"), Key: []byte("a")}).Canceled)
+}
+
+// TestWatchStream_TooLargeBeforeBind covers a revision that does not fit a
+// response and reaches the stream before create bound its watcher: the
+// cancellation is not lost, it happens when the watcher is bound.
+func TestWatchStream_TooLargeBeforeBind(t *testing.T) {
+	reg := watch.NewRegistry(func(string) (uint64, error) { return 1, nil }, nil)
+	t.Cleanup(reg.Close)
+	reg.Observer(1, "t").Committed(fsm.Commit{Revision: 1})
+
+	st := &watchStream{server: &WatchServer{}, sink: watch.NewSink(0), watchers: make(map[int64]*watch.Watcher), fragments: map[int64]bool{}, nextID: 1}
+	id, ok := st.reserve(5, false)
+	require.True(t, ok)
+	var w *watch.Watcher
+	require.Eventually(t, func() bool {
+		var err error
+		w, err = reg.Watch(watch.Options{ID: id, Table: "t", Key: []byte("a")}, st.sink)
+		return err == nil
+	}, time.Second, time.Millisecond)
+
+	st.tooLarge(id) // before bind: the watcher is not on the stream yet
+	require.True(t, st.bind(id, w))
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	var got []watch.Message
+	for len(got) < 2 {
+		msgs, err := st.sink.Next(ctx)
+		require.NoError(t, err)
+		got = append(got, msgs...)
+	}
+	require.True(t, got[0].Created)
+	require.True(t, got[1].Canceled)
+	require.Equal(t, watch.ReasonResponseTooLarge, got[1].Reason)
 }
