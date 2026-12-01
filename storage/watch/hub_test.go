@@ -4,6 +4,7 @@ package watch
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -42,9 +43,10 @@ func (r *testResolver) set(table string, shard uint64) {
 
 // testStore plays the MVCC store: it keeps every committed event.
 type testStore struct {
-	mu     sync.Mutex
-	events []*armadapb.Event
-	floor  uint64
+	mu       sync.Mutex
+	events   []*armadapb.Event
+	floor    uint64
+	requests []fsm.WatchScanRequest
 }
 
 func (s *testStore) add(events ...*armadapb.Event) {
@@ -56,6 +58,7 @@ func (s *testStore) add(events ...*armadapb.Event) {
 func (s *testStore) scan(_ uint64, req fsm.WatchScanRequest) (*fsm.WatchScanResponse, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.requests = append(s.requests, req)
 	if req.From <= s.floor {
 		return &fsm.WatchScanResponse{Floor: s.floor, Compacted: true}, nil
 	}
@@ -432,4 +435,72 @@ func TestHub_StartAfterHandedOverCommit(t *testing.T) {
 	m = next(t, w)
 	require.Len(t, m.Events, 1)
 	require.Equal(t, int64(9), m.Events[0].Kv.ModRevision)
+}
+
+// Every watcher on a stream shares its sink. A drain must wake all of them,
+// not only one: a woken watcher may have nothing to queue.
+func TestSink_RoomWakesEveryWaiter(t *testing.T) {
+	s := NewSink(0)
+	require.True(t, s.offer(Message{WatchID: 1, Events: []*armadapb.Event{put("a", "v", 1, 1)}}, 100))
+	woken := make(chan bool, 3)
+	for range 3 {
+		go func() { woken <- s.waitRoom(make(chan struct{})) }()
+	}
+	time.Sleep(20 * time.Millisecond)
+	_, err := s.Next(context.Background())
+	require.NoError(t, err)
+	for range 3 {
+		select {
+		case ok := <-woken:
+			require.True(t, ok)
+		case <-time.After(time.Second):
+			t.Fatal("a waiter was not woken by the drain")
+		}
+	}
+	s.Close()
+	s.Close()
+}
+
+// A byte-bounded scan can stop inside a captured commit that spans several
+// revisions. Switching to the ring must not replay the revisions the scan
+// already delivered.
+func TestHub_PromoteFromInsideACommit(t *testing.T) {
+	r, h, _ := newTestHub(t, 10)
+	w, s := watchOn(t, r, Options{ID: 1, Key: []byte{0}, RangeEnd: []byte{0}})
+
+	var events []*armadapb.Event
+	for rev := int64(11); rev <= 20; rev++ {
+		events = append(events, put(fmt.Sprintf("k%d", rev), "v", rev, rev))
+	}
+	h.mu.Lock()
+	h.ring = []fsm.Commit{commit(20, events...)}
+	h.ringBase = 10
+	h.revision = 20
+	w.state = stateUnsynced
+	w.next = 16
+	w.catchingUp = true
+	require.True(t, h.promoteLocked(w))
+	h.mu.Unlock()
+
+	require.Equal(t, seq(16, 20), collect(t, s, 5))
+	requireNoMessage(t, s)
+}
+
+// Catch-up reads bounded windows of revisions, so a long backlog is not
+// re-sized from its start on every step.
+func TestHub_CatchUpWindows(t *testing.T) {
+	r, h, _ := newTestHub(t, 1)
+	_, s := watchOn(t, r, Options{ID: 1, Key: []byte("a")})
+	const last = 3 * catchUpWindow
+	commitTo(r, h, false, last, put("a", "1", 100, 100), put("a", "2", 100, last))
+	require.Equal(t, []int64{100, last}, collect(t, s, 2))
+
+	st := storeOf(r)
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	require.Greater(t, len(st.requests), 1, "the backlog is read in several windows")
+	require.LessOrEqual(t, st.requests[0].To-st.requests[0].From+1, uint64(catchUpWindow))
+	for i := 1; i < len(st.requests); i++ {
+		require.Equal(t, st.requests[i-1].To+1, st.requests[i].From, "windows are contiguous")
+	}
 }

@@ -43,11 +43,13 @@ type Message struct {
 // messages are refused once the queued event bytes reach the limit, which is
 // how a slow stream is detected; control messages are always accepted.
 type Sink struct {
-	mu     sync.Mutex
-	queue  []Message
-	size   int
-	limit  int
-	ready  chan struct{}
+	mu    sync.Mutex
+	queue []Message
+	size  int
+	limit int
+	ready chan struct{}
+	// room is closed and replaced whenever the queued event bytes drop to
+	// zero or the sink closes, which wakes every waiting watcher at once.
 	room   chan struct{}
 	closed bool
 }
@@ -57,7 +59,7 @@ func NewSink(limit int) *Sink {
 	if limit <= 0 {
 		limit = DefaultSinkLimit
 	}
-	return &Sink{limit: limit, ready: make(chan struct{}, 1), room: make(chan struct{}, 1)}
+	return &Sink{limit: limit, ready: make(chan struct{}, 1), room: make(chan struct{})}
 }
 
 // offer queues an event message of the given size unless the sink is full.
@@ -94,7 +96,7 @@ func (s *Sink) Push(m Message) {
 func (s *Sink) waitRoom(stop <-chan struct{}) bool {
 	for {
 		s.mu.Lock()
-		closed, empty := s.closed, s.size == 0
+		closed, empty, room := s.closed, s.size == 0, s.room
 		s.mu.Unlock()
 		switch {
 		case closed:
@@ -105,7 +107,7 @@ func (s *Sink) waitRoom(stop <-chan struct{}) bool {
 		select {
 		case <-stop:
 			return false
-		case <-s.room:
+		case <-room:
 		}
 	}
 }
@@ -125,11 +127,8 @@ func (s *Sink) Next(ctx context.Context) ([]Message, error) {
 			q := s.queue
 			s.queue = nil
 			s.size = 0
+			s.wakeRoomLocked()
 			s.mu.Unlock()
-			select {
-			case s.room <- struct{}{}:
-			default:
-			}
 			return q, nil
 		}
 		closed := s.closed
@@ -149,14 +148,20 @@ func (s *Sink) Next(ctx context.Context) ([]Message, error) {
 func (s *Sink) Close() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.closed {
+		return
+	}
 	s.closed = true
 	s.queue = nil
 	s.size = 0
 	s.signal()
-	select {
-	case s.room <- struct{}{}:
-	default:
-	}
+	s.wakeRoomLocked()
+}
+
+// wakeRoomLocked wakes every watcher waiting for room.
+func (s *Sink) wakeRoomLocked() {
+	close(s.room)
+	s.room = make(chan struct{})
 }
 
 func eventsSize(events []*armadapb.Event) int {

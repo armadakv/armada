@@ -21,6 +21,12 @@ const (
 	ringSize = 64
 	// catchUpBytes bounds the events read from the store per catch-up step.
 	catchUpBytes = 1024 * 1024
+	// catchUpWindow is the initial number of revisions a catch-up step reads.
+	// Bounding the window keeps each step proportional to the revisions it
+	// returns: sizing the whole remaining history on every step would make a
+	// long catch-up quadratic.
+	catchUpWindow    = 4096
+	maxCatchUpWindow = 1 << 20
 	// catchUpRetry is the delay before a failed catch-up step is retried.
 	catchUpRetry = 100 * time.Millisecond
 )
@@ -259,6 +265,9 @@ func (h *Hub) promoteLocked(w *Watcher) bool {
 		if c.Revision < w.next {
 			continue
 		}
+		// A commit can span several revisions, and a byte-bounded scan can
+		// stop inside one: the revisions before w.next were delivered already.
+		w.minRev = max(w.minRev, w.next)
 		evs := w.filter(c.Events)
 		if len(evs) == 0 {
 			w.next = c.Revision + 1
@@ -278,6 +287,7 @@ func (h *Hub) promoteLocked(w *Watcher) bool {
 // catchUp reads an unsynced watcher's events from the store until it can be
 // promoted.
 func (h *Hub) catchUp(w *Watcher) {
+	window := uint64(catchUpWindow)
 	for {
 		h.mu.Lock()
 		if w.state != stateUnsynced {
@@ -291,6 +301,7 @@ func (h *Hub) catchUp(w *Watcher) {
 		}
 		from, to := w.next, h.revision
 		h.mu.Unlock()
+		to = min(to, from+window-1)
 
 		if !w.sink.waitRoom(w.stop) {
 			h.endCatchUp(w)
@@ -321,6 +332,14 @@ func (h *Hub) catchUp(w *Watcher) {
 		if !h.deliverCatchUp(w, from, res) {
 			h.endCatchUp(w)
 			return
+		}
+		// Halve the window when the byte budget cut the step short, double it
+		// while steps return little.
+		switch {
+		case res.Through < to:
+			window = max(window/2, 1)
+		case eventsSize(res.Events) < catchUpBytes/4:
+			window = min(window*2, maxCatchUpWindow)
 		}
 	}
 }

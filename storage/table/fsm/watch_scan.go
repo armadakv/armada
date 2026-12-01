@@ -95,9 +95,11 @@ func watchScan(reader pebble.Reader, req WatchScanRequest) (*WatchScanResponse, 
 
 // watchScanCut sizes the events of the window without reading values and
 // returns the last revision to read. It reports whether the window has any
-// events at all.
+// events at all. With PrevKV, an event's size includes its previous
+// key-value, which is the next older version of the key and may lie below the
+// window; SST blocks are then not filtered, as in watchScanEvents.
 func watchScanCut(reader pebble.Reader, req WatchScanRequest) (uint64, bool, error) {
-	iter, err := watchScanIter(reader, req, req.To, false)
+	iter, err := watchScanIter(reader, req, req.To, req.PrevKV)
 	if err != nil {
 		return 0, false, err
 	}
@@ -105,24 +107,43 @@ func watchScanCut(reader pebble.Reader, req WatchScanRequest) (uint64, bool, err
 
 	sizes := make(map[uint64]int)
 	total := 0
+	add := func(rev uint64, n int) {
+		sizes[rev] += n
+		total += n
+	}
+	var (
+		// pending is the revision of the last event of the current key, whose
+		// previous key-value is the next version read.
+		pending    uint64
+		pendingKey []byte
+	)
 	for valid := iter.First(); valid; {
 		k, err := key.DecodeBytes(iter.Key())
 		if err != nil {
 			return 0, false, err
 		}
-		switch {
-		case k.KeyType != key.TypeUser:
+		if k.KeyType != key.TypeUser {
 			valid = iter.Next()
 			continue
+		}
+		if pendingKey != nil {
+			if bytes.Equal(pendingKey, k.Key) && !isTombstone(k) {
+				lv := iter.LazyValue()
+				add(pending, len(k.Key)+lv.Len()+watchEventOverhead)
+			}
+			pendingKey = nil
+		}
+		switch {
 		case k.Seqno < req.From:
 			// Versions are newest first, so the rest of this key is older.
 			valid = iterNextUserKey(iter)
 			continue
 		case k.Seqno <= req.To:
 			lv := iter.LazyValue()
-			n := len(k.Key) + lv.Len() + watchEventOverhead
-			sizes[k.Seqno] += n
-			total += n
+			add(k.Seqno, len(k.Key)+lv.Len()+watchEventOverhead)
+			if req.PrevKV {
+				pending, pendingKey = k.Seqno, bytes.Clone(k.Key)
+			}
 		}
 		valid = iter.Next()
 	}

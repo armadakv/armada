@@ -210,3 +210,33 @@ func TestWatchScan_EmptyWindow(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, uint64(2), res.(*WatchScanResponse).Through)
 }
+
+// With PrevKV, the byte budget counts the previous key-values: small events
+// whose predecessors are large must not return far more than the budget.
+func TestWatchScan_BudgetIncludesPrevKV(t *testing.T) {
+	p, _ := observedSM(t, vfs.NewMem())
+	defer p.Close()
+	large := string(bytes.Repeat([]byte("x"), 64*1024))
+	index := uint64(1)
+	for i := range 40 {
+		applyCommands(t, p, index, putCmd(fmt.Sprintf("k%02d", i), large))
+		index++
+	}
+	from := index
+	for i := range 40 {
+		applyCommands(t, p, index, putCmd(fmt.Sprintf("k%02d", i), "small"))
+		index++
+	}
+	const budget = 256 * 1024
+	res, err := p.Lookup(WatchScanRequest{Key: []byte{0}, RangeEnd: []byte{0}, From: from, To: index - 1, PrevKV: true, MaxBytes: budget})
+	require.NoError(t, err)
+	r := res.(*WatchScanResponse)
+	size := 0
+	for _, ev := range r.Events {
+		require.NotNil(t, ev.PrevKv)
+		size += ev.SizeVT()
+	}
+	require.Less(t, r.Through, index-1, "the budget cuts the window")
+	// One revision may exceed the budget on its own; beyond that it holds.
+	require.LessOrEqual(t, size, budget+70*1024)
+}
