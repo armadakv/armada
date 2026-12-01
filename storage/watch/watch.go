@@ -14,25 +14,44 @@ package watch
 
 import (
 	"errors"
+	"fmt"
+
+	serrors "github.com/armadakv/armada/storage/errors"
 )
 
 var (
 	// ErrNotServed is returned when the table's serving shard does not run on this node.
 	ErrNotServed = errors.New("table is not served by this node")
-	// ErrHistoricalRevision is returned for a start revision that is not after the current revision.
-	ErrHistoricalRevision = errors.New("watching from a past revision is not supported")
 	// ErrClosed is returned once the registry is closed.
 	ErrClosed = errors.New("watch registry is closed")
 )
 
+// CompactedError is returned for a start revision whose events are no longer
+// available. It matches serrors.ErrCompacted.
+type CompactedError struct {
+	// CompactRevision is the first available revision.
+	CompactRevision uint64
+}
+
+func (e *CompactedError) Error() string {
+	return fmt.Sprintf("required revision has been compacted, the first available revision is %d", e.CompactRevision)
+}
+
+func (e *CompactedError) Unwrap() error {
+	return serrors.ErrCompacted
+}
+
 // Cancel reasons reported to clients.
 const (
 	reasonRewritten = "table history was rewritten by a recovery or a reset, re-list and watch again"
-	reasonBehind    = "watcher fell behind the table, resume from the last received revision"
+	reasonCompacted = "required revision has been compacted, re-list and watch again"
 	reasonClosed    = "table is no longer served by this node"
 	reasonDeleted   = "table was deleted"
 	reasonReplaced  = "table was recreated or replaced by a recovery, re-list and watch again"
 	reasonShutdown  = "node is shutting down"
+	// ReasonResponseTooLarge is used by the server for a revision that does
+	// not fit one response when the watcher did not allow fragments.
+	ReasonResponseTooLarge = "a revision exceeds the maximum response size, watch with fragment enabled"
 )
 
 // Options describe a watcher.
@@ -53,4 +72,7 @@ type Options struct {
 	NoDelete bool
 	// PrevKV delivers the previous key-value pair with each event.
 	PrevKV bool
+	// ProgressNotify asks for periodic progress notifications while the
+	// watcher receives no events.
+	ProgressNotify bool
 }

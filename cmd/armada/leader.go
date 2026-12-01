@@ -31,7 +31,7 @@ var leaderCmd = &cli.Command{
 	Usage: "Start Armada in leader mode.",
 	Flags: mergeFlags(
 		rootFlags, apiFlags, restFlags, raftFlags, memberlistFlags,
-		storageFlags, maintenanceFlags, tablesFlags, experimentalFlags,
+		storageFlags, maintenanceFlags, tablesFlags, watchFlags, experimentalFlags,
 		sharedStoreFlags,
 		[]cli.Flag{
 			&cli.StringSliceFlag{Name: "tables.names", Usage: "Create Armada tables with given names."},
@@ -153,7 +153,7 @@ func leader() error {
 	{
 		// Create API server
 		{
-			watchServer := &armadaserver.WatchServer{Watches: engine}
+			watchServer := newWatchServer(engine)
 			regatta, err := createAPIServer(logger.Named("server.api"), func(r grpc.ServiceRegistrar) {
 				armadapb.RegisterKVServer(r, &armadaserver.KVServer{
 					Storage: engine,

@@ -26,7 +26,7 @@ var followerCmd = &cli.Command{
 	Usage: "Start Armada in follower mode.",
 	Flags: mergeFlags(
 		rootFlags, apiFlags, restFlags, raftFlags, memberlistFlags,
-		storageFlags, maintenanceFlags, tablesFlags, experimentalFlags,
+		storageFlags, maintenanceFlags, tablesFlags, watchFlags, experimentalFlags,
 		sharedStoreFlags,
 		[]cli.Flag{
 			&cli.StringFlag{Name: "replication.leader-address", Value: "localhost:8444", Usage: "Address of the leader replication API to connect to."},
@@ -128,7 +128,7 @@ func follower() error {
 		{
 			// Create API server
 			// Create server
-			watchServer := &armadaserver.WatchServer{Watches: engine}
+			watchServer := newWatchServer(engine)
 			regatta, err := createAPIServer(logger.Named("server.api"), func(r grpc.ServiceRegistrar) {
 				armadapb.RegisterKVServer(r, armadaserver.NewForwardingKVServer(engine, armadapb.NewKVClient(conn), nQueue))
 				armadapb.RegisterWatchServer(r, watchServer)

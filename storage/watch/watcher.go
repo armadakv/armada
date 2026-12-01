@@ -4,6 +4,7 @@ package watch
 
 import (
 	"bytes"
+	"time"
 
 	"github.com/armadakv/armada/armadapb"
 )
@@ -11,8 +12,12 @@ import (
 type watcherState uint8
 
 const (
-	// stateSynced watchers are fed by the live path.
+	// stateSynced watchers are fed by the live path. They have received every
+	// event up to the hub's revision.
 	stateSynced watcherState = iota
+	// stateUnsynced watchers read their events back from the store, starting
+	// at next, until they catch up with the live path.
+	stateUnsynced
 	// stateCanceled watchers receive nothing more.
 	stateCanceled
 )
@@ -27,12 +32,25 @@ type Watcher struct {
 	noPut    bool
 	noDelete bool
 	prevKV   bool
+	progress bool
 	// minRev is the first revision the watcher wants; earlier events are
 	// skipped. A watcher created for a future revision waits for it this way.
 	minRev uint64
 
-	// state is guarded by hub.mu.
+	// The fields below are guarded by hub.mu.
 	state watcherState
+	// next is the first revision an unsynced watcher has not received.
+	next uint64
+	// catchingUp is set while the catch-up goroutine runs.
+	catchingUp bool
+	// stop is closed when the watcher is canceled.
+	stop chan struct{}
+	// sent is set when events were queued since the last progress tick.
+	sent bool
+	// progressPending is set when progress was requested while unsynced.
+	progressPending bool
+	// unsyncedSince is when the watcher last started catching up.
+	unsyncedSince time.Time
 }
 
 func newWatcher(h *Hub, opts Options, sink *Sink) *Watcher {
@@ -44,6 +62,8 @@ func newWatcher(h *Hub, opts Options, sink *Sink) *Watcher {
 		noPut:    opts.NoPut,
 		noDelete: opts.NoDelete,
 		prevKV:   opts.PrevKV,
+		progress: opts.ProgressNotify,
+		stop:     make(chan struct{}),
 	}
 	if len(opts.RangeEnd) > 0 {
 		w.rangeEnd = bytes.Clone(opts.RangeEnd)
@@ -60,6 +80,17 @@ func (w *Watcher) ID() int64 {
 // watcher was already canceled.
 func (w *Watcher) Cancel() {
 	w.hub.cancel(w, "", 0)
+}
+
+// CancelWithReason unregisters the watcher with a reason for the client.
+func (w *Watcher) CancelWithReason(reason string) {
+	w.hub.cancel(w, reason, 0)
+}
+
+// RequestProgress queues a progress notification as soon as the watcher has
+// received every event up to the current revision.
+func (w *Watcher) RequestProgress() {
+	w.hub.requestProgress(w)
 }
 
 // single reports whether the watcher watches one key.
@@ -93,6 +124,17 @@ func (w *Watcher) wants(ev *armadapb.Event) bool {
 		return !w.noDelete
 	}
 	return false
+}
+
+// filter returns the events the watcher wants, as it sees them.
+func (w *Watcher) filter(events []*armadapb.Event) []*armadapb.Event {
+	var res []*armadapb.Event
+	for _, ev := range events {
+		if w.contains(ev.Kv.Key) && w.wants(ev) {
+			res = append(res, w.view(ev))
+		}
+	}
+	return res
 }
 
 // view returns the event as the watcher sees it. Events are shared between

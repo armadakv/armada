@@ -5,23 +5,50 @@ package watch
 import (
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/armadakv/armada/armadapb"
 	"github.com/armadakv/armada/storage/table/fsm"
 )
 
-// maxPendingCommits bounds the commits a hub queues before it stops recording
-// them individually and remembers only that revisions were missed.
-const maxPendingCommits = 1024
+const (
+	// maxPendingCommits bounds the commits a hub queues before it stops
+	// recording them individually and remembers only that revisions were missed.
+	maxPendingCommits = 1024
+	// ringSize is the number of recent captured commits a hub keeps, so that a
+	// watcher that caught up from the store can switch to the live path
+	// without reading the store again.
+	ringSize = 64
+	// catchUpBytes bounds the events read from the store per catch-up step.
+	catchUpBytes = 1024 * 1024
+	// catchUpWindow is the initial number of revisions a catch-up step reads.
+	// Bounding the window keeps each step proportional to the revisions it
+	// returns: sizing the whole remaining history on every step would make a
+	// long catch-up quadratic.
+	catchUpWindow    = 4096
+	maxCatchUpWindow = 1 << 20
+	// catchUpRetry is the delay before a failed catch-up step is retried.
+	catchUpRetry = 100 * time.Millisecond
+)
 
 // Hub delivers the events of one table shard to its watchers. It implements
 // fsm.Observer for the shard's state machine.
+//
+// A watcher is synced while it is fed from the commits the state machine
+// reports. When it cannot be, because events were not recorded, the hub fell
+// behind the state machine, or the watcher's stream is too slow, it becomes
+// unsynced and reads its events back from the store from the first revision
+// it has not received. Once it reaches the revisions the hub still keeps in
+// memory, it is synced again. No event is lost or duplicated on the way.
 type Hub struct {
 	shardID  uint64
 	table    string
 	registry *Registry
 	// committed is the revision of the last commit handed over by the state machine.
 	committed atomic.Uint64
+	// count is the number of watchers; the state machine records events only
+	// while it is non-zero.
+	count atomic.Int64
 
 	// The state machine hands commits over through this queue. When the queue
 	// is full, later commits are folded into an overflow marker, so the apply
@@ -31,16 +58,26 @@ type Hub struct {
 	overflow    bool
 	ovRevision  uint64
 	ovRewritten bool
-	closing     bool
-	wake        chan struct{}
-	stop        chan struct{}
-	done        chan struct{}
+	// ovFloor is the floor of the last overflowed commit; floors never
+	// decrease, so the last one is the one that applies.
+	ovFloor uint64
+	closing bool
+	wake    chan struct{}
+	stop    chan struct{}
+	done    chan struct{}
 
 	mu sync.Mutex
 	// open is set while the shard's state machine is open.
 	open bool
 	// revision is the revision of the last commit the hub has processed.
 	revision uint64
+	// floor is the highest revision whose events are no longer available,
+	// as of the last commit.
+	floor uint64
+	// ring holds the most recent captured commits. Together they cover every
+	// revision in (ringBase, revision].
+	ring     []fsm.Commit
+	ringBase uint64
 	watchers map[*Watcher]struct{}
 	matcher  matcher
 }
@@ -60,11 +97,10 @@ func newHub(r *Registry, shardID uint64, table string) *Hub {
 	return h
 }
 
-// Capturing implements fsm.Observer. Until history can be read back from the
-// store, every batch is captured: a batch that is not captured would leave
-// its watchers without a way to recover the events.
+// Capturing implements fsm.Observer. Batches applied while nobody watches are
+// not recorded; a watcher that needs them reads them from the store.
 func (h *Hub) Capturing() bool {
-	return true
+	return h.count.Load() > 0
 }
 
 // Committed implements fsm.Observer.
@@ -76,9 +112,13 @@ func (h *Hub) Committed(c fsm.Commit) {
 	}
 	h.committed.Store(c.Revision)
 	if h.overflow || len(h.pending) >= maxPendingCommits {
+		if !h.overflow {
+			h.registry.metrics.overflows.Inc()
+		}
 		h.overflow = true
 		h.ovRevision = c.Revision
 		h.ovRewritten = h.ovRewritten || c.Rewritten
+		h.ovFloor = c.Floor
 	} else {
 		h.pending = append(h.pending, c)
 	}
@@ -118,8 +158,8 @@ func (h *Hub) loop() {
 		h.qmu.Lock()
 		pending := h.pending
 		h.pending = nil
-		overflow, ovRevision, ovRewritten := h.overflow, h.ovRevision, h.ovRewritten
-		h.overflow, h.ovRevision, h.ovRewritten = false, 0, false
+		overflow, ovRevision, ovRewritten, ovFloor := h.overflow, h.ovRevision, h.ovRewritten, h.ovFloor
+		h.overflow, h.ovRevision, h.ovRewritten, h.ovFloor = false, 0, false, 0
 		closing := h.closing
 		h.qmu.Unlock()
 
@@ -128,7 +168,7 @@ func (h *Hub) loop() {
 			h.applyLocked(c)
 		}
 		if overflow {
-			h.applyLocked(fsm.Commit{Revision: ovRevision, Rewritten: ovRewritten})
+			h.applyLocked(fsm.Commit{Revision: ovRevision, Rewritten: ovRewritten, Floor: ovFloor})
 		}
 		if closing {
 			h.open = false
@@ -143,25 +183,38 @@ func (h *Hub) loop() {
 // applyLocked processes one commit.
 func (h *Hub) applyLocked(c fsm.Commit) {
 	h.open = true
+	h.floor = c.Floor
 	switch {
 	case c.Rewritten || c.Revision < h.revision:
-		h.cancelAllLocked(reasonRewritten, 0)
+		h.cancelAllLocked(reasonRewritten, c.Floor+1)
+		h.resetRingLocked(c.Revision)
 	case !c.Captured:
 		if c.Revision > h.revision {
 			h.missedLocked(c.Revision)
 		}
+		h.resetRingLocked(c.Revision)
 	default:
 		h.dispatchLocked(c)
+		h.ring = append(h.ring, c)
+		if len(h.ring) > ringSize {
+			h.ringBase = h.ring[0].Revision
+			h.ring = h.ring[1:]
+		}
 	}
 	h.revision = c.Revision
 }
 
-// missedLocked handles revisions up to rev whose events were not recorded.
-// Watchers that were waiting for any of them can no longer be served.
+func (h *Hub) resetRingLocked(rev uint64) {
+	h.ring = nil
+	h.ringBase = rev
+}
+
+// missedLocked handles revisions up to rev whose events were not recorded:
+// the synced watchers that were waiting for any of them catch up from the store.
 func (h *Hub) missedLocked(rev uint64) {
 	for w := range h.watchers {
-		if h.positionLocked(w) <= rev {
-			h.cancelLocked(w, reasonBehind, 0)
+		if w.state == stateSynced && h.positionLocked(w) <= rev {
+			h.demoteLocked(w, h.positionLocked(w))
 		}
 	}
 }
@@ -194,10 +247,191 @@ func (h *Hub) dispatchLocked(c fsm.Commit) {
 	for _, w := range order {
 		evs := byW[w]
 		m := Message{WatchID: w.id, ShardID: h.shardID, Revision: c.Revision, Events: evs}
-		if !w.sink.offer(m, eventsSize(evs)) {
-			h.cancelLocked(w, reasonBehind, 0)
+		if !h.offerLocked(w, m) {
+			// The stream is too slow: the watcher reads this commit and
+			// everything after it back from the store once there is room.
+			h.demoteLocked(w, h.positionLocked(w))
 		}
 	}
+}
+
+// offerLocked queues an event message for a watcher.
+func (h *Hub) offerLocked(w *Watcher, m Message) bool {
+	if !w.sink.offer(m, eventsSize(m.Events)) {
+		return false
+	}
+	w.sent = true
+	h.registry.metrics.events.Add(float64(len(m.Events)))
+	return true
+}
+
+// progressLocked queues a progress notification for a synced watcher: it has
+// received every event up to the hub's revision.
+func (h *Hub) progressLocked(w *Watcher) {
+	w.sink.Push(Message{WatchID: w.id, ShardID: h.shardID, Revision: h.revision})
+}
+
+func (h *Hub) requestProgress(w *Watcher) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	switch w.state {
+	case stateSynced:
+		h.progressLocked(w)
+	case stateUnsynced:
+		w.progressPending = true
+	}
+}
+
+// notifyProgress sends periodic progress notifications to the synced
+// watchers that asked for them and received no events since the last tick.
+func (h *Hub) notifyProgress() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for w := range h.watchers {
+		if w.progress && w.state == stateSynced && !w.sent {
+			h.progressLocked(w)
+		}
+		w.sent = false
+	}
+}
+
+// demoteLocked makes a watcher read its events from the store from next on.
+func (h *Hub) demoteLocked(w *Watcher, next uint64) {
+	if w.state == stateSynced {
+		h.registry.metrics.moved(stateSynced, stateUnsynced)
+		h.registry.metrics.catchUps.Inc()
+		w.unsyncedSince = time.Now()
+	}
+	w.state = stateUnsynced
+	w.next = next
+	if !w.catchingUp {
+		w.catchingUp = true
+		go h.catchUp(w)
+	}
+}
+
+// promoteLocked switches an unsynced watcher to the live path when the
+// commits it still needs are in memory, delivering them from the ring. It
+// reports whether the watcher is synced.
+func (h *Hub) promoteLocked(w *Watcher) bool {
+	if w.next <= h.ringBase {
+		return false
+	}
+	for _, c := range h.ring {
+		if c.Revision < w.next {
+			continue
+		}
+		// A commit can span several revisions, and a byte-bounded scan can
+		// stop inside one: the revisions before w.next were delivered already.
+		w.minRev = max(w.minRev, w.next)
+		evs := w.filter(c.Events)
+		if len(evs) == 0 {
+			w.next = c.Revision + 1
+			continue
+		}
+		if !h.offerLocked(w, Message{WatchID: w.id, ShardID: h.shardID, Revision: c.Revision, Events: evs}) {
+			return false
+		}
+		w.next = c.Revision + 1
+	}
+	w.state = stateSynced
+	w.catchingUp = false
+	w.minRev = max(w.minRev, w.next)
+	h.registry.metrics.moved(stateUnsynced, stateSynced)
+	h.registry.metrics.caughtUp(w.unsyncedSince)
+	if w.progressPending {
+		w.progressPending = false
+		h.progressLocked(w)
+	}
+	return true
+}
+
+// catchUp reads an unsynced watcher's events from the store until it can be
+// promoted.
+func (h *Hub) catchUp(w *Watcher) {
+	window := uint64(catchUpWindow)
+	for {
+		h.mu.Lock()
+		if w.state != stateUnsynced {
+			w.catchingUp = false
+			h.mu.Unlock()
+			return
+		}
+		if h.promoteLocked(w) {
+			h.mu.Unlock()
+			return
+		}
+		from, to := w.next, h.revision
+		h.mu.Unlock()
+		to = min(to, from+window-1)
+
+		if !w.sink.waitRoom(w.stop) {
+			h.endCatchUp(w)
+			return
+		}
+		res, err := h.registry.scan(w.stop, h.shardID, fsm.WatchScanRequest{
+			Key:      w.key,
+			RangeEnd: w.rangeEnd,
+			From:     from,
+			To:       to,
+			PrevKV:   w.prevKV,
+			MaxBytes: catchUpBytes,
+		})
+		switch {
+		case err != nil:
+			select {
+			case <-w.stop:
+				h.endCatchUp(w)
+				return
+			case <-time.After(catchUpRetry):
+			}
+			continue
+		case res.Compacted:
+			h.cancel(w, reasonCompacted, res.Floor+1)
+			h.endCatchUp(w)
+			return
+		}
+		if !h.deliverCatchUp(w, from, res) {
+			h.endCatchUp(w)
+			return
+		}
+		// Halve the window when the byte budget cut the step short, double it
+		// while steps return little.
+		switch {
+		case res.Through < to:
+			window = max(window/2, 1)
+		case eventsSize(res.Events) < catchUpBytes/4:
+			window = min(window*2, maxCatchUpWindow)
+		}
+	}
+}
+
+// deliverCatchUp queues the events of one catch-up step. It reports whether
+// the watcher is still unsynced and catching up.
+func (h *Hub) deliverCatchUp(w *Watcher, from uint64, res *fsm.WatchScanResponse) bool {
+	evs := w.filter(res.Events)
+	for {
+		h.mu.Lock()
+		if w.state != stateUnsynced || w.next != from {
+			h.mu.Unlock()
+			return w.state == stateUnsynced
+		}
+		if len(evs) == 0 || h.offerLocked(w, Message{WatchID: w.id, ShardID: h.shardID, Revision: res.Through, Events: evs}) {
+			w.next = res.Through + 1
+			h.mu.Unlock()
+			return true
+		}
+		h.mu.Unlock()
+		if !w.sink.waitRoom(w.stop) {
+			return false
+		}
+	}
+}
+
+func (h *Hub) endCatchUp(w *Watcher) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	w.catchingUp = false
 }
 
 // add registers a watcher.
@@ -209,17 +443,28 @@ func (h *Hub) add(opts Options, sink *Sink) (*Watcher, error) {
 	}
 	w := newWatcher(h, opts, sink)
 	current := max(h.revision, h.committed.Load())
+	historical := false
 	switch {
 	case opts.StartRevision == 0:
 		w.minRev = current + 1
+	case opts.StartRevision <= h.floor:
+		return nil, &CompactedError{CompactRevision: h.floor + 1}
 	case opts.StartRevision > current:
 		w.minRev = opts.StartRevision
 	default:
-		return nil, ErrHistoricalRevision
+		w.minRev = opts.StartRevision
+		historical = true
 	}
 	h.watchers[w] = struct{}{}
+	h.count.Add(1)
 	h.matcher.add(w)
+	h.registry.metrics.added()
 	sink.Push(Message{WatchID: w.id, ShardID: h.shardID, Revision: current, Created: true})
+	if historical {
+		// The store is authoritative about the floor: the catch-up read
+		// cancels the watcher if its revisions are gone.
+		h.demoteLocked(w, opts.StartRevision)
+	}
 	return w, nil
 }
 
@@ -233,8 +478,11 @@ func (h *Hub) cancelLocked(w *Watcher, reason string, compact uint64) {
 	if w.state == stateCanceled {
 		return
 	}
+	h.registry.metrics.removed(w.state, reason)
 	w.state = stateCanceled
+	close(w.stop)
 	delete(h.watchers, w)
+	h.count.Add(-1)
 	h.matcher.remove(w)
 	w.sink.Push(Message{
 		WatchID:         w.id,
@@ -261,9 +509,7 @@ func (h *Hub) cancelAll(reason string, compact uint64) {
 
 // watching reports whether the hub has watchers.
 func (h *Hub) watching() bool {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return len(h.watchers) > 0
+	return h.count.Load() > 0
 }
 
 // shutdown stops the hub, canceling its watchers.
