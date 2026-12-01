@@ -27,6 +27,7 @@ func (e *Env) scenarioWatch(t *testing.T, ctx context.Context) {
 	watched := []*Node{e.Leader(), e.Followers.Nodes[0], e.Followers.Nodes[1]}
 	streams := make([]armadapb.Watch_WatchClient, len(watched))
 	for i, n := range watched {
+		e.awaitNode(t, ctx, n)
 		streams[i] = e.openWatch(t, ctx, n, 0)
 	}
 
@@ -50,6 +51,7 @@ func (e *Env) scenarioWatch(t *testing.T, ctx context.Context) {
 	// leader: the follower replays the rest of the history from its store.
 	resumeAt := results[0][writes/2].Kv.ModRevision
 	resumed := e.Followers.Nodes[2]
+	e.awaitNode(t, ctx, resumed)
 	stream := e.openWatch(t, ctx, resumed, resumeAt)
 	tail := e.recvEvents(t, resumed, stream, writes-writes/2, 3*time.Minute)
 	if err := sameEvents(results[0][writes/2:], tail); err != nil {
@@ -62,6 +64,10 @@ func (e *Env) scenarioWatch(t *testing.T, ctx context.Context) {
 // keys from start (zero for "now").
 func (e *Env) openWatch(t *testing.T, ctx context.Context, n *Node, start int64) armadapb.Watch_WatchClient {
 	t.Helper()
+	ctx, cancel := context.WithCancel(ctx)
+	t.Cleanup(cancel)
+	timer := time.AfterFunc(e.cfg.scale(time.Minute), cancel)
+	defer timer.Stop()
 	stream, err := armadapb.NewWatchClient(n.Conn(t)).Watch(ctx)
 	if err != nil {
 		t.Fatalf("open watch on %s: %v", n.Name, err)
@@ -83,6 +89,19 @@ func (e *Env) openWatch(t *testing.T, ctx context.Context, n *Node, start int64)
 		t.Fatalf("watch on %s was not created: %s", n.Name, resp.GetCancelReason())
 	}
 	return stream
+}
+
+// awaitNode waits until n serves as many keys as the leader.
+func (e *Env) awaitNode(t *testing.T, ctx context.Context, n *Node) {
+	t.Helper()
+	want, err := e.CountKeys(ctx, e.Leader())
+	if err != nil {
+		t.Fatalf("count leader keys: %v", err)
+	}
+	e.Await(ctx, fmt.Sprintf("%s to serve %d keys", n.Name, want), 3*time.Minute, func() bool {
+		got, err := e.CountKeys(ctx, n)
+		return err == nil && got == want
+	})
 }
 
 // recvEvents reads n events from a stream.
