@@ -310,8 +310,7 @@ func TestHub_Overflow(t *testing.T) {
 	require.Equal(t, 1+maxPendingCommits, delivered, "queued commits are delivered before the overflow")
 }
 
-// A commit the state machine handed over but the loop has not processed yet
-// is applied already: a watcher created in between starts after it.
+// A start-now watcher starts after commits handed over but not processed yet.
 func TestHub_StartAfterHandedOverCommit(t *testing.T) {
 	r, h, _ := newTestHub(t, 5)
 	// Simulate a commit at revision 8 that is queued but not processed.

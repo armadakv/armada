@@ -158,8 +158,7 @@ func follower() error {
 				}
 			}()
 			defer regatta.Shutdown()
-			// Deferred last so it runs first: the graceful stop above waits for
-			// every RPC, and watch streams only end when told to.
+			// Runs before the API shutdown, which waits for open watch streams.
 			defer watchServer.Stop()
 		}
 

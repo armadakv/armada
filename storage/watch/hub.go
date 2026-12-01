@@ -20,10 +20,7 @@ type Hub struct {
 	shardID  uint64
 	table    string
 	registry *Registry
-	// committed is the revision of the last commit the state machine handed
-	// over. The hub loop processes commits asynchronously, so its revision can
-	// trail this one; a watcher created in between must not receive writes
-	// that completed before it was created.
+	// committed is the revision of the last commit handed over by the state machine.
 	committed atomic.Uint64
 
 	// The state machine hands commits over through this queue. When the queue
@@ -211,9 +208,6 @@ func (h *Hub) add(opts Options, sink *Sink) (*Watcher, error) {
 		return nil, ErrNotServed
 	}
 	w := newWatcher(h, opts, sink)
-	// Commits the state machine already handed over count as applied even if
-	// the loop has not processed them yet: their events are filtered out by
-	// minRev when they are dispatched.
 	current := max(h.revision, h.committed.Load())
 	switch {
 	case opts.StartRevision == 0:

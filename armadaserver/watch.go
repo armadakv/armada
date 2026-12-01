@@ -39,10 +39,8 @@ func (s *WatchServer) stopCh() chan struct{} {
 	return s.stopped
 }
 
-// Stop ends every open Watch stream with codes.Unavailable, so that clients
-// resume on another node, and refuses new ones. Call it before stopping the
-// gRPC server: a graceful stop waits for every RPC to return, and a watch
-// stream does not return on its own.
+// Stop ends open Watch streams with codes.Unavailable and refuses new ones.
+// Call it before stopping the gRPC server.
 func (s *WatchServer) Stop() {
 	ch := s.stopCh()
 	select {
@@ -225,8 +223,6 @@ func (st *watchStream) bind(id int64, w *watch.Watcher) bool {
 	if st.closed {
 		return false
 	}
-	// A missing reservation means the watcher was already canceled and
-	// forgotten; it must not be installed again.
 	if cur, ok := st.watchers[id]; ok && cur == nil {
 		st.watchers[id] = w
 	}
@@ -241,11 +237,7 @@ func (st *watchStream) release(id int64) {
 	}
 }
 
-// forget drops a watcher whose canceled message is being sent. The entry may
-// still be the reservation of create: the hub can cancel a watcher before
-// create binds it, and the ID must not stay occupied after the client was told
-// the watcher is gone. Rejected creates never get here, so the reservation is
-// this watcher's.
+// forget drops a canceled watcher, including one canceled before bind.
 func (st *watchStream) forget(id int64) {
 	st.mu.Lock()
 	defer st.mu.Unlock()

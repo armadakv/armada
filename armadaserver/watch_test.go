@@ -177,8 +177,7 @@ func TestWatchServer_IDsAndCancel(t *testing.T) {
 	require.False(t, again.Canceled)
 }
 
-// TestWatchServer_Stop checks that Stop ends open streams, so that a graceful
-// stop of the gRPC server completes while clients are watching.
+// TestWatchServer_Stop checks that a graceful stop completes after Stop.
 func TestWatchServer_Stop(t *testing.T) {
 	engine := newInMemTestEngine(t, "t")
 	ws := &WatchServer{Watches: engine}
@@ -220,9 +219,7 @@ func TestWatchServer_Stop(t *testing.T) {
 	}
 }
 
-// TestWatchStream_EarlyCancelFreesID covers a watcher the hub cancels before
-// create binds it: its ID is free again, and the canceled watcher is not
-// installed afterwards.
+// TestWatchStream_EarlyCancelFreesID covers a watcher canceled before bind.
 func TestWatchStream_EarlyCancelFreesID(t *testing.T) {
 	st := &watchStream{watchers: make(map[int64]*watch.Watcher), nextID: 1}
 	id, ok := st.reserve(5)
