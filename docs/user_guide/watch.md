@@ -27,7 +27,9 @@ and the server sends the events of every watcher on the stream. Responses carry 
 * Revisions are sparse: not every revision produces an event.
 * Revisions are the same on every node and cluster. A watch is served by the node it was
   created on and is never forwarded, so a client that loses its connection can resume on any
-  node, including one in a follower cluster, from the revision after the last event it saw.
+  node, including one in a follower cluster, from the revision after the last one it received
+  completely. With `fragment`, a revision is complete only once the part without `fragment`
+  arrives; see [Large revisions](#large-revisions).
 
 ## Watch a key
 
@@ -77,18 +79,19 @@ EOF
 arq --table armada-test watch --rev 100 key_1
 ```
 
-History is available as far back as the table's history floor, which follows the
+History is available from the revision after the table's history floor, which follows the
 compaction of the Raft log. When a cross-cluster recovery rebuilds a table from a snapshot,
 the floor moves to the snapshot's revision, because a snapshot holds only the latest version
-of each key. A watcher that needs a revision below the floor is canceled with
-`compact_revision` set to the first available revision. The client should read the current
+of each key. A watcher that needs a revision at or below the floor is canceled with
+`compact_revision` set to the first available revision, the floor + 1. The client should read the current
 state with Range and start a new watch from a recent revision.
 
 ## Previous values
 
-Set `prev_kv` to receive the previous key-value pair with each event. It is always present
-for live events. For replayed history it is best-effort: it is left out when garbage
-collection has already removed the previous version.
+Set `prev_kv` to receive the previous key-value pair with each event. It is unset for a
+`PUT` that creates a key, which has no previous value. Otherwise it is always present for
+live events. For replayed history it is best-effort: it is left out when garbage collection
+has already removed the previous version.
 
 ## Filters
 
@@ -97,8 +100,10 @@ drops `DELETE` events.
 
 ## Progress
 
-A response without events is a progress notification: the watcher has received every
-event up to `header.revision`, so a client can resume from `header.revision + 1`.
+A response without events that has neither `created` nor `canceled` set is a progress
+notification: the watcher has received every event up to `header.revision`, so a client can
+resume from `header.revision + 1`. A `created` response is not: a watcher replaying history
+has not received it yet.
 
 * Set `progress_notify` on a watcher to get a notification periodically while it receives
   no events. The interval is configured with `--watch.progress-interval`.
@@ -121,8 +126,10 @@ The server cancels a watcher, setting `canceled` and `cancel_reason`, when:
 * a recovery rewrites the table's history, in which case `compact_revision` is set;
 * the node stops serving the table.
 
-A slow client does not lose events: while it falls behind, its watchers read the missed
-events back from the store, and continue live once they catch up.
+A slow client does not silently lose events: while it falls behind, its watchers read the
+missed events back from the store, and continue live once they catch up. If the history it
+needs is compacted first, the watcher is canceled with `compact_revision` set, and the client
+should re-read the state with Range and start a new watch.
 
 ## Access
 
