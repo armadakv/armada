@@ -336,13 +336,13 @@ possible.
 
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
-| `header` | [ResponseHeader](#responseheader) |  | header.revision is the revision of the watched table on the node when the response was built. A response with no events is a progress notification: the watcher has received every event up to header.revision, and a client may resume from header.revision + 1. |
+| `header` | [ResponseHeader](#responseheader) |  | header.revision is the revision of the watched table on the node when the response was built. A response with no events and with neither created nor canceled set is a progress notification: the watcher has received every event up to header.revision, and a client may resume from header.revision + 1. Created and canceled responses carry no such guarantee: a watcher created for a past start_revision has not received its history yet. |
 | `watch_id` | [int64](#int64) |  | watch_id is the ID of the watcher that corresponds to the response. |
 | `created` | [bool](#bool) |  | created is set to true if the response is for a create watch request. The client should record the watch_id and expect to receive events for the created watcher from the same stream. All events sent to the created watcher will attach with the same watch_id. |
 | `canceled` | [bool](#bool) |  | canceled is set to true if the response is for a cancel watch request or if the watcher was canceled by the server. No further events will be sent to the canceled watcher. |
 | `compact_revision` | [int64](#int64) |  | compact_revision is set to the first available revision if the watcher was canceled because the revisions it asked for are no longer available, either because they were garbage collected or because the node's view of the table was replaced by a recovery. The client should re-list the keys and start a new watch from a recent revision. |
 | `cancel_reason` | [string](#string) |  | cancel_reason indicates the reason for canceling the watcher. |
-| `fragment` | [bool](#bool) |  | fragment is true if a large watch response was split over multiple responses. |
+| `fragment` | [bool](#bool) |  | fragment is set on every response of a revision that was split over several responses, except the last one. Only watchers that set fragment in their create request receive split revisions. A client must not resume after a revision before it has received the response with fragment unset. |
 | `events` | [mvcc.v1.Event](#mvccv1event) | repeated | events is the list of events, in revision order. |
 
 
@@ -518,7 +518,7 @@ Event is a single change of one key, delivered by the Watch API.
 | ----- | ---- | ----- | ----------- |
 | `type` | [Event.EventType](#eventeventtype) |  | type is the kind of event. A PUT event means a new value was stored for the key. A DELETE event means the key was deleted. |
 | `kv` | [KeyValue](#keyvalue) |  | kv holds the key-value pair after the event. A PUT event contains the key, value, create_revision and mod_revision. A DELETE event contains the key, the deleted incarnation's create_revision, and mod_revision set to the revision of the deletion. |
-| `prev_kv` | [KeyValue](#keyvalue) |  | prev_kv holds the key-value pair before the event, when the watcher asked for it. It is always set for events delivered live. For events replayed from history it is best-effort: it is unset when the previous version has already been garbage collected. |
+| `prev_kv` | [KeyValue](#keyvalue) |  | prev_kv holds the key-value pair before the event, when the watcher asked for it and the key had a live value before the event. It is unset for a PUT that creates or recreates the key. For events replayed from history it is best-effort: it is also unset when the previous version has already been garbage collected. |
 
 
 #### KeyValue {#keyvalue}

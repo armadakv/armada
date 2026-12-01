@@ -281,8 +281,10 @@ message WatchProgressRequest {}
 
 message WatchResponse {
   // header.revision is the revision of the watched table on the node when the response was built.
-  // A response with no events is a progress notification: the watcher has received every event
-  // up to header.revision, and a client may resume from header.revision + 1.
+  // A response with no events and with neither created nor canceled set is a progress
+  // notification: the watcher has received every event up to header.revision, and a client may
+  // resume from header.revision + 1. Created and canceled responses carry no such guarantee: a
+  // watcher created for a past start_revision has not received its history yet.
   ResponseHeader header = 1;
   // watch_id is the ID of the watcher that corresponds to the response.
   int64 watch_id = 2;
@@ -302,7 +304,10 @@ message WatchResponse {
   int64 compact_revision = 5;
   // cancel_reason indicates the reason for canceling the watcher.
   string cancel_reason = 6;
-  // fragment is true if a large watch response was split over multiple responses.
+  // fragment is set on every response of a revision that was split over several responses, except
+  // the last one. Only watchers that set fragment in their create request receive split revisions.
+  // A client must not resume after a revision before it has received the response with fragment
+  // unset.
   bool fragment = 7;
   // events is the list of events, in revision order.
   repeated mvcc.v1.Event events = 8;
