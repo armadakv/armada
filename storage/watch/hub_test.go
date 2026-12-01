@@ -309,3 +309,27 @@ func TestHub_Overflow(t *testing.T) {
 	}
 	require.Equal(t, 1+maxPendingCommits, delivered, "queued commits are delivered before the overflow")
 }
+
+// A start-now watcher starts after commits handed over but not processed yet.
+func TestHub_StartAfterHandedOverCommit(t *testing.T) {
+	r, h, _ := newTestHub(t, 5)
+	// Simulate a commit at revision 8 that is queued but not processed.
+	h.committed.Store(8)
+
+	w := NewSink(0)
+	_, err := r.Watch(Options{ID: 1, Table: testTable, Key: []byte("a")}, w)
+	require.NoError(t, err)
+	m := next(t, w)
+	require.True(t, m.Created)
+	require.Equal(t, uint64(8), m.Revision)
+
+	_, err = r.Watch(Options{Table: testTable, Key: []byte("a"), StartRevision: 8}, NewSink(0))
+	require.ErrorIs(t, err, ErrHistoricalRevision, "revision 8 is not in the future")
+
+	h.Committed(commit(8, put("a", "1", 8, 8)))
+	requireNoMessage(t, w)
+	h.Committed(commit(9, put("a", "2", 8, 9)))
+	m = next(t, w)
+	require.Len(t, m.Events, 1)
+	require.Equal(t, int64(9), m.Events[0].Kv.ModRevision)
+}

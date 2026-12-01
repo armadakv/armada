@@ -941,9 +941,10 @@ type Event struct {
 	// A DELETE event contains the key, the deleted incarnation's create_revision,
 	// and mod_revision set to the revision of the deletion.
 	Kv *KeyValue `protobuf:"bytes,2,opt,name=kv,proto3" json:"kv,omitempty"`
-	// prev_kv holds the key-value pair before the event, when the watcher asked for it.
-	// It is always set for events delivered live. For events replayed from history it is
-	// best-effort: it is unset when the previous version has already been garbage collected.
+	// prev_kv holds the key-value pair before the event, when the watcher asked for it and the key
+	// had a live value before the event. It is unset for a PUT that creates or recreates the key.
+	// For events replayed from history it is best-effort: it is also unset when the previous
+	// version has already been garbage collected.
 	PrevKv        *KeyValue `protobuf:"bytes,3,opt,name=prev_kv,json=prevKv,proto3" json:"prev_kv,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

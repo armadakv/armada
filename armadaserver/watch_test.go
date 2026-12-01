@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/armadakv/armada/armadapb"
+	"github.com/armadakv/armada/storage/watch"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -174,4 +175,59 @@ func TestWatchServer_IDsAndCancel(t *testing.T) {
 	// The ID is free again.
 	again := createWatch(t, stream, &armadapb.WatchCreateRequest{Table: []byte("t"), Key: []byte("a"), WatchId: 7})
 	require.False(t, again.Canceled)
+}
+
+// TestWatchServer_Stop checks that a graceful stop completes after Stop.
+func TestWatchServer_Stop(t *testing.T) {
+	engine := newInMemTestEngine(t, "t")
+	ws := &WatchServer{Watches: engine}
+	lis := bufconn.Listen(1 << 20)
+	srv := grpc.NewServer()
+	armadapb.RegisterWatchServer(srv, ws)
+	go func() { _ = srv.Serve(lis) }()
+	t.Cleanup(srv.Stop)
+	conn, err := grpc.NewClient("passthrough:///bufnet",
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return lis.DialContext(ctx) }),
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+	)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = conn.Close() })
+
+	client := armadapb.NewWatchClient(conn)
+	stream := openWatch(t, client)
+	require.False(t, createWatch(t, stream, &armadapb.WatchCreateRequest{Table: []byte("t"), Key: []byte("a")}).Canceled)
+	idle := openWatch(t, client) // a stream without watchers
+
+	ws.Stop()
+	stopped := make(chan struct{})
+	go func() {
+		srv.GracefulStop()
+		close(stopped)
+	}()
+	select {
+	case <-stopped:
+	case <-time.After(10 * time.Second):
+		t.Fatal("graceful stop is still waiting for watch streams")
+	}
+
+	for _, s := range []armadapb.Watch_WatchClient{stream, idle} {
+		var err error
+		for err == nil {
+			_, err = s.Recv()
+		}
+		require.Equal(t, codes.Unavailable, status.Code(err))
+	}
+}
+
+// TestWatchStream_EarlyCancelFreesID covers a watcher canceled before bind.
+func TestWatchStream_EarlyCancelFreesID(t *testing.T) {
+	st := &watchStream{watchers: make(map[int64]*watch.Watcher), nextID: 1}
+	id, ok := st.reserve(5)
+	require.True(t, ok)
+	st.forget(id) // the hub's cancellation reaches sendLoop first
+	require.True(t, st.bind(id, &watch.Watcher{}))
+	require.NotContains(t, st.watchers, id, "a canceled watcher is not installed")
+
+	_, ok = st.reserve(5)
+	require.True(t, ok, "the ID can be used again")
 }

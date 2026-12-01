@@ -25,11 +25,16 @@ var defaultOpts = []grpc.ServerOption{
 	grpc.WaitForHandlers(true),
 }
 
+// defaultGracefulTimeout bounds how long Shutdown waits for open RPCs.
+const defaultGracefulTimeout = 10 * time.Second
+
 // Server is server where gRPC services can be registered in.
 type Server struct {
 	*grpc.Server
 	listener net.Listener
 	log      *zap.SugaredLogger
+	// GracefulTimeout bounds the graceful part of Shutdown; zero uses defaultGracefulTimeout.
+	GracefulTimeout time.Duration
 }
 
 // NewServer returns initialized gRPC server.
@@ -52,10 +57,23 @@ func (s *Server) Serve() error {
 	return s.Server.Serve(s.listener)
 }
 
-// Shutdown stops underlying gRPC server.
+// Shutdown stops the server, closing connections still open after GracefulTimeout.
 func (s *Server) Shutdown() {
 	s.log.Infof("stopping gRPC on: %s", s.Addr())
-	s.GracefulStop()
+	timeout := s.GracefulTimeout
+	if timeout <= 0 {
+		timeout = defaultGracefulTimeout
+	}
+	done := make(chan struct{})
+	go func() {
+		s.GracefulStop()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(timeout):
+		s.log.Warnf("graceful stop of gRPC on %s timed out after %s, closing open connections", s.Addr(), timeout)
+	}
 	s.Stop()
 	s.log.Infof("stopped gRPC on: %s", s.Addr())
 }

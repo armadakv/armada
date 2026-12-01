@@ -1126,8 +1126,10 @@ func (*WatchProgressRequest) Descriptor() ([]byte, []int) {
 type WatchResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// header.revision is the revision of the watched table on the node when the response was built.
-	// A response with no events is a progress notification: the watcher has received every event
-	// up to header.revision, and a client may resume from header.revision + 1.
+	// A response with no events and with neither created nor canceled set is a progress
+	// notification: the watcher has received every event up to header.revision, and a client may
+	// resume from header.revision + 1. Created and canceled responses carry no such guarantee: a
+	// watcher created for a past start_revision has not received its history yet.
 	Header *ResponseHeader `protobuf:"bytes,1,opt,name=header,proto3" json:"header,omitempty"`
 	// watch_id is the ID of the watcher that corresponds to the response.
 	WatchId int64 `protobuf:"varint,2,opt,name=watch_id,json=watchId,proto3" json:"watch_id,omitempty"`
@@ -1147,7 +1149,10 @@ type WatchResponse struct {
 	CompactRevision int64 `protobuf:"varint,5,opt,name=compact_revision,json=compactRevision,proto3" json:"compact_revision,omitempty"`
 	// cancel_reason indicates the reason for canceling the watcher.
 	CancelReason string `protobuf:"bytes,6,opt,name=cancel_reason,json=cancelReason,proto3" json:"cancel_reason,omitempty"`
-	// fragment is true if a large watch response was split over multiple responses.
+	// fragment is set on every response of a revision that was split over several responses, except
+	// the last one. Only watchers that set fragment in their create request receive split revisions.
+	// A client must not resume after a revision before it has received the response with fragment
+	// unset.
 	Fragment bool `protobuf:"varint,7,opt,name=fragment,proto3" json:"fragment,omitempty"`
 	// events is the list of events, in revision order.
 	Events        []*Event `protobuf:"bytes,8,rep,name=events,proto3" json:"events,omitempty"`

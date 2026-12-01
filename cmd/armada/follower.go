@@ -128,9 +128,10 @@ func follower() error {
 		{
 			// Create API server
 			// Create server
+			watchServer := &armadaserver.WatchServer{Watches: engine}
 			regatta, err := createAPIServer(logger.Named("server.api"), func(r grpc.ServiceRegistrar) {
 				armadapb.RegisterKVServer(r, armadaserver.NewForwardingKVServer(engine, armadapb.NewKVClient(conn), nQueue))
-				armadapb.RegisterWatchServer(r, &armadaserver.WatchServer{Watches: engine})
+				armadapb.RegisterWatchServer(r, watchServer)
 				armadapb.RegisterClusterServer(r, &armadaserver.ClusterServer{
 					Cluster: engine,
 					Config:  koanfConfigReader,
@@ -157,6 +158,8 @@ func follower() error {
 				}
 			}()
 			defer regatta.Shutdown()
+			// Runs before the API shutdown, which waits for open watch streams.
+			defer watchServer.Stop()
 		}
 
 		// Create REST server
