@@ -58,10 +58,13 @@ type Hub struct {
 	overflow    bool
 	ovRevision  uint64
 	ovRewritten bool
-	closing     bool
-	wake        chan struct{}
-	stop        chan struct{}
-	done        chan struct{}
+	// ovFloor is the floor of the last overflowed commit; floors never
+	// decrease, so the last one is the one that applies.
+	ovFloor uint64
+	closing bool
+	wake    chan struct{}
+	stop    chan struct{}
+	done    chan struct{}
 
 	mu sync.Mutex
 	// open is set while the shard's state machine is open.
@@ -112,6 +115,7 @@ func (h *Hub) Committed(c fsm.Commit) {
 		h.overflow = true
 		h.ovRevision = c.Revision
 		h.ovRewritten = h.ovRewritten || c.Rewritten
+		h.ovFloor = c.Floor
 	} else {
 		h.pending = append(h.pending, c)
 	}
@@ -151,8 +155,8 @@ func (h *Hub) loop() {
 		h.qmu.Lock()
 		pending := h.pending
 		h.pending = nil
-		overflow, ovRevision, ovRewritten := h.overflow, h.ovRevision, h.ovRewritten
-		h.overflow, h.ovRevision, h.ovRewritten = false, 0, false
+		overflow, ovRevision, ovRewritten, ovFloor := h.overflow, h.ovRevision, h.ovRewritten, h.ovFloor
+		h.overflow, h.ovRevision, h.ovRewritten, h.ovFloor = false, 0, false, 0
 		closing := h.closing
 		h.qmu.Unlock()
 
@@ -161,7 +165,7 @@ func (h *Hub) loop() {
 			h.applyLocked(c)
 		}
 		if overflow {
-			h.applyLocked(fsm.Commit{Revision: ovRevision, Rewritten: ovRewritten})
+			h.applyLocked(fsm.Commit{Revision: ovRevision, Rewritten: ovRewritten, Floor: ovFloor})
 		}
 		if closing {
 			h.open = false

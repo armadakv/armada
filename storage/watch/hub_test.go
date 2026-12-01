@@ -551,3 +551,37 @@ func TestHub_CatchUpWindows(t *testing.T) {
 		require.Equal(t, st.requests[i-1].To+1, st.requests[i].From, "windows are contiguous")
 	}
 }
+
+// An overflow keeps the floor of the commits it folds: a replay that overflowed
+// still cancels watchers with the replay floor, and later watchers cannot
+// start below it.
+func TestHub_OverflowKeepsFloor(t *testing.T) {
+	r, h, _ := newTestHub(t, 1)
+	_, s := watchOn(t, r, Options{ID: 1, Key: []byte("a")})
+
+	h.mu.Lock()
+	h.Committed(commit(2))
+	require.Eventually(t, func() bool {
+		h.qmu.Lock()
+		defer h.qmu.Unlock()
+		return len(h.pending) == 0
+	}, time.Second, time.Millisecond)
+	for rev := uint64(3); rev <= maxPendingCommits+10; rev++ {
+		h.Committed(commit(rev))
+	}
+	// The replay overflows: it is folded into the overflow marker.
+	h.Committed(fsm.Commit{Revision: 2000, Rewritten: true, Floor: 1900})
+	h.qmu.Lock()
+	require.True(t, h.overflow)
+	h.qmu.Unlock()
+	h.mu.Unlock()
+
+	m := next(t, s)
+	require.True(t, m.Canceled)
+	require.Equal(t, uint64(1901), m.CompactRevision)
+
+	_, err := r.Watch(Options{Table: testTable, Key: []byte("a"), StartRevision: 1500}, NewSink(0))
+	var compacted *CompactedError
+	require.ErrorAs(t, err, &compacted)
+	require.Equal(t, uint64(1901), compacted.CompactRevision)
+}
