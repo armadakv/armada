@@ -5,7 +5,7 @@ section: "proposals"
 order: 8
 ---
 
-Proposal status: Proposed
+Proposal status: Implemented
 
 ## Summary
 

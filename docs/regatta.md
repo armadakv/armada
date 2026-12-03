@@ -19,6 +19,7 @@ Regatta to Armada is straightforward. The table below summarises what is and is 
 | Area | Compatible? | Notes |
 |------|:-----------:|-------|
 | **KV wire API** | ✅ Yes | Armada implements the same `regatta.v1.KV` gRPC service, so existing Regatta clients (CLI, SDKs) work against an Armada cluster without code changes. |
+| **Watch API** | ➕ Armada only | Regatta has no Watch API. Armada adds the `regatta.v1.Watch` gRPC service; it does not change `regatta.v1.KV`, so Regatta clients are unaffected. See [Watching Changes](user_guide/watch.md). |
 | **Backup format** | ✅ Yes | Backups taken from a Regatta cluster can be restored onto an Armada cluster and vice-versa. This makes backup-based migration the recommended path. |
 | **Data storage format** | ❌ No | Armada uses a different on-disk layout and MVCC scheme. Armada nodes cannot read Regatta data files directly. |
 | **In-cluster replication** | ❌ No | Armada's Raft transport (QUIC-based dragonboat fork) is incompatible with Regatta's Raft transport. A mixed Regatta/Armada cluster is not supported. |
