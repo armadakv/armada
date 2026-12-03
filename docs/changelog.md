@@ -13,6 +13,23 @@ where the maintainer adds the highlights and upgrade notes by hand.
 
 ## v0.5.0 - 2026-12-03
 
+### About this release
+
+v0.5.0 adds the Watch API: an etcd-style stream of key changes that every replica serves, on leader and follower clusters alike. It also makes range scans with revision lower bounds skip data that cannot match, and fixes garbage collection keeping obsolete versions.
+
+### Highlights
+- **Watch API.** `regatta.v1.Watch/Watch` streams the PUT and DELETE events of a key or key range of one table. A watch starts after the current revision or replays history from a past revision, read back from the MVCC store. Revisions are the source leader sequence, the same on every node and cluster, so a client can resume a watch on any replica, including one in a follower cluster. When the requested revision is below the history floor, the watcher is canceled as compacted with the first available revision, and the client re-lists with Range and watches again. Watchers can filter out PUT or DELETE events and ask for progress notifications, previous key-values (best effort for replayed history) and fragmented responses. See [Watching Changes](user_guide/watch.md).
+- **`arq watch`.** Watch a key, a prefix (`--prefix`), all keys (`--all`) or a range from a key (`--from-key`), optionally from a past revision (`--rev`).
+- **Range scans with `min_mod_revision` or `min_create_revision` skip old data.** Two new block properties record the modification and creation revisions of the user keys in every SST block and table, and range scans with a revision lower bound skip blocks and tables whose keys are all older. Upper bounds are not pruned.
+- **Garbage collection removes every obsolete version.** The GC sweep skipped blocks holding only versions above the GC horizon, so when a key's newer versions sat in another block than its older ones, it kept an old version it should have removed. The sweep now reads every block.
+- **Range scans no longer copy every key.** A per-key copy that was never read made up most of the allocations of range-heavy workloads.
+
+### Upgrade notes
+- **Rolling upgrades are safe.** The protobuf changes only add the Watch service and its messages, and no server flag was removed. Replicas still running v0.4.0 answer Watch with `Unimplemented`, so point watch clients at upgraded replicas, or retry, until the rollout is complete.
+- **New server flags** with these defaults: `--watch.max-response-size-bytes` (4 MiB), `--watch.max-watchers-per-stream` (1000), `--watch.stream-buffer-bytes` (16 MiB) and `--watch.progress-interval` (10m).
+- **Revision pruning becomes effective as compaction rewrites SSTs.** SSTs written by earlier versions carry no revision properties and are read in full, which is safe but not faster. The old `armada.mvcc.seqno` block property is no longer written or read.
+- **Expect a one-time drop in disk usage** on replicas whose GC kept obsolete versions: the first sweep after the upgrade removes them.
+
 ### Features
 
 - add Watch API protobuf definitions ([#194](https://github.com/armadakv/armada/pull/194))
