@@ -11,6 +11,68 @@ Release sections are generated from merged pull request titles when a release is
 [Contributing](contributing.md#release-notes). The same notes become the body of the GitHub release,
 where the maintainer adds the highlights and upgrade notes by hand.
 
+## v0.5.0 - 2026-12-03
+
+### About this release
+
+v0.5.0 adds the Watch API: an etcd-style stream of key changes that every replica serves, on leader and follower clusters alike. It also makes range scans with revision lower bounds skip data that cannot match, and fixes garbage collection keeping obsolete versions.
+
+### Highlights
+- **Watch API.** `regatta.v1.Watch/Watch` streams the PUT and DELETE events of a key or key range of one table. A watch starts after the current revision or replays history from a past revision, read back from the MVCC store. Revisions are the source leader sequence, the same on every node and cluster, so a client can resume a watch on any replica, including one in a follower cluster. When the requested revision is below the history floor, the watcher is canceled as compacted with the first available revision, and the client re-lists with Range and watches again. Watchers can filter out PUT or DELETE events and ask for progress notifications, previous key-values (best effort for replayed history) and fragmented responses. See [Watching Changes](user_guide/watch.md).
+- **`arq watch`.** Watch a key, a prefix (`--prefix`), all keys (`--all`) or a range from a key (`--from-key`), optionally from a past revision (`--rev`).
+- **Range scans with `min_mod_revision` or `min_create_revision` skip old data.** Two new block properties record the modification and creation revisions of the user keys in every SST block and table, and range scans with a revision lower bound skip blocks and tables whose keys are all older. Upper bounds are not pruned.
+- **Garbage collection removes every obsolete version.** The GC sweep skipped blocks holding only versions above the GC horizon, so when a key's newer versions sat in another block than its older ones, it kept an old version it should have removed. The sweep now reads every block.
+- **Range scans no longer copy every key.** A per-key copy that was never read made up most of the allocations of range-heavy workloads.
+
+### Upgrade notes
+- **Rolling upgrades are safe.** The protobuf changes only add the Watch service and its messages, and no server flag was removed. Replicas still running v0.4.0 answer Watch with `Unimplemented`, so point watch clients at upgraded replicas, or retry, until the rollout is complete.
+- **New server flags** with these defaults: `--watch.max-response-size-bytes` (4 MiB), `--watch.max-watchers-per-stream` (1000), `--watch.stream-buffer-bytes` (16 MiB) and `--watch.progress-interval` (10m).
+- **Revision pruning becomes effective as compaction rewrites SSTs.** SSTs written by earlier versions carry no revision properties and are read in full, which is safe but not faster. The old `armada.mvcc.seqno` block property is no longer written or read.
+- **Expect a one-time drop in disk usage** on replicas whose GC kept obsolete versions: the first sweep after the upgrade removes them.
+
+### Features
+
+- add Watch API protobuf definitions ([#194](https://github.com/armadakv/armada/pull/194))
+- deliver live watch events from the table state machine ([#195](https://github.com/armadakv/armada/pull/195))
+- add watch progress, response fragments, limits and metrics ([#198](https://github.com/armadakv/armada/pull/198))
+- add arq watch and document the Watch API ([#199](https://github.com/armadakv/armada/pull/199))
+
+### Bug fixes
+
+- do not skip blocks during the GC sweep, drop the seqno block property ([#208](https://github.com/armadakv/armada/pull/208))
+- stop watch streams on shutdown and close two watcher registration races ([#211](https://github.com/armadakv/armada/pull/211))
+
+### Performance
+
+- improve iter memory allocations ([#207](https://github.com/armadakv/armada/pull/207))
+
+### Documentation
+
+- mark the Watch API as implemented ([#212](https://github.com/armadakv/armada/pull/212))
+
+### Internal
+
+- watch across leader and follower clusters ([#200](https://github.com/armadakv/armada/pull/200))
+
+<details markdown="1">
+<summary>Other commits (11)</summary>
+
+Commits that are part of a merged PR but not named by its title, for example commits of stacked PRs.
+
+- remove the unused GC block property filter ([d62b88e](https://github.com/armadakv/armada/commit/d62b88e8218bd6a5d6c2f7263e3851df2c44ff73))
+- remove the MVCC seqno block property collector ([06f3197](https://github.com/armadakv/armada/commit/06f31972e0e9a9a0c91500b95ade54829c0660ef))
+- prune range scans by min revision with user-key block properties ([cb35ce4](https://github.com/armadakv/armada/commit/cb35ce40147d4ed46407017b9ecd42b077e4300d))
+- register the user-key block property collectors ([990406a](https://github.com/armadakv/armada/commit/990406a5f713d62722a97e2a561b3af4da1713ed))
+- clarify the first available watch revision ([63aecaa](https://github.com/armadakv/armada/commit/63aecaac91b863e5d2e410e15f325f92daa4c165))
+- bound the graceful stop of the gRPC server ([aaec9ee](https://github.com/armadakv/armada/commit/aaec9ee6d9f279fd89ed87e253d2f6b40368b4da))
+- catch up watchers from the MVCC store ([f353928](https://github.com/armadakv/armada/commit/f3539289d98a445e4673ed24149f0343b363f90c))
+- address review findings in watch catch-up ([f0ef39e](https://github.com/armadakv/armada/commit/f0ef39e081dee2e6c9b5e53bebd54ba5c263c370))
+- track the watch history floor across snapshot replays ([e1b8d02](https://github.com/armadakv/armada/commit/e1b8d0211ae3c5d2856d6a108407fc543d862d7b))
+- keep the history floor when watch commits overflow ([31d9e72](https://github.com/armadakv/armada/commit/31d9e72b1f020dc7fb5fea5a148569825824bd2a))
+- keep watch responses within the size limit and cancel unbound oversized watchers ([b6597f2](https://github.com/armadakv/armada/commit/b6597f278233841adfa871e9ef5baa5396d37c7d))
+
+</details>
+
 ## v0.4.0 - 2026-11-27
 
 ### About this release
