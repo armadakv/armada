@@ -11,6 +11,51 @@ Release sections are generated from merged pull request titles when a release is
 [Contributing](contributing.md#release-notes). The same notes become the body of the GitHub release,
 where the maintainer adds the highlights and upgrade notes by hand.
 
+## v0.5.0 - 2026-12-03
+
+### Features
+
+- add Watch API protobuf definitions ([#194](https://github.com/armadakv/armada/pull/194))
+- deliver live watch events from the table state machine ([#195](https://github.com/armadakv/armada/pull/195))
+- add watch progress, response fragments, limits and metrics ([#198](https://github.com/armadakv/armada/pull/198))
+- add arq watch and document the Watch API ([#199](https://github.com/armadakv/armada/pull/199))
+
+### Bug fixes
+
+- do not skip blocks during the GC sweep, drop the seqno block property ([#208](https://github.com/armadakv/armada/pull/208))
+- stop watch streams on shutdown and close two watcher registration races ([#211](https://github.com/armadakv/armada/pull/211))
+
+### Performance
+
+- improve iter memory allocations ([#207](https://github.com/armadakv/armada/pull/207))
+
+### Documentation
+
+- mark the Watch API as implemented ([#212](https://github.com/armadakv/armada/pull/212))
+
+### Internal
+
+- watch across leader and follower clusters ([#200](https://github.com/armadakv/armada/pull/200))
+
+<details markdown="1">
+<summary>Other commits (11)</summary>
+
+Commits that are part of a merged PR but not named by its title, for example commits of stacked PRs.
+
+- remove the unused GC block property filter ([d62b88e](https://github.com/armadakv/armada/commit/d62b88e8218bd6a5d6c2f7263e3851df2c44ff73))
+- remove the MVCC seqno block property collector ([06f3197](https://github.com/armadakv/armada/commit/06f31972e0e9a9a0c91500b95ade54829c0660ef))
+- prune range scans by min revision with user-key block properties ([cb35ce4](https://github.com/armadakv/armada/commit/cb35ce40147d4ed46407017b9ecd42b077e4300d))
+- register the user-key block property collectors ([990406a](https://github.com/armadakv/armada/commit/990406a5f713d62722a97e2a561b3af4da1713ed))
+- clarify the first available watch revision ([63aecaa](https://github.com/armadakv/armada/commit/63aecaac91b863e5d2e410e15f325f92daa4c165))
+- bound the graceful stop of the gRPC server ([aaec9ee](https://github.com/armadakv/armada/commit/aaec9ee6d9f279fd89ed87e253d2f6b40368b4da))
+- catch up watchers from the MVCC store ([f353928](https://github.com/armadakv/armada/commit/f3539289d98a445e4673ed24149f0343b363f90c))
+- address review findings in watch catch-up ([f0ef39e](https://github.com/armadakv/armada/commit/f0ef39e081dee2e6c9b5e53bebd54ba5c263c370))
+- track the watch history floor across snapshot replays ([e1b8d02](https://github.com/armadakv/armada/commit/e1b8d0211ae3c5d2856d6a108407fc543d862d7b))
+- keep the history floor when watch commits overflow ([31d9e72](https://github.com/armadakv/armada/commit/31d9e72b1f020dc7fb5fea5a148569825824bd2a))
+- keep watch responses within the size limit and cancel unbound oversized watchers ([b6597f2](https://github.com/armadakv/armada/commit/b6597f278233841adfa871e9ef5baa5396d37c7d))
+
+</details>
+
 ## v0.4.0 - 2026-11-27
 
 ### About this release
