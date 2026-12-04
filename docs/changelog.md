@@ -11,6 +11,26 @@ Release sections are generated from merged pull request titles when a release is
 [Contributing](contributing.md#release-notes). The same notes become the body of the GitHub release,
 where the maintainer adds the highlights and upgrade notes by hand.
 
+## v0.5.1 - 2026-12-04
+
+### About this release
+
+v0.5.1 fixes a connection leak in the cluster gossip transport that made every replica's memory and goroutine count grow without bound, and builds the container images with cgo.
+
+### Highlights
+- **Gossip no longer leaks QUIC connections.** Every memberlist push-pull (every 30 seconds) dialled a new QUIC connection and left it open: keep-alives stopped it from ever idling out, so both ends kept it, with its goroutines and buffers, until the process restarted. After a day a replica held about 4,000 such connections and 13,000 goroutines, and its heap grew by about 6 MB an hour. Push-pull streams now use the connection already pooled for each peer, so a replica keeps one connection per peer in each direction.
+- **Container images are built with cgo.** Since the first Armada release (v0.1.0) the Docker build disabled cgo, so Pebble kept its block cache on the Go heap instead of allocating it with C `malloc`. Images now build with cgo and run on `gcr.io/distroless/base-debian13`, which provides glibc. The linux/amd64 release binary was already built with cgo and is unchanged.
+
+### Upgrade notes
+- **Complete the rolling upgrade promptly.** An upgraded replica reuses one connection to each peer, and a v0.5.0 peer does not release the streams on it. After about 100 push-pulls from one replica to the same v0.5.0 peer (one to two hours in a three-replica cluster), push-pulls to that peer start timing out. A normal rolling upgrade takes minutes; do not leave a cluster partly upgraded.
+- **The runtime image changed** from `distroless/static-debian13` to `distroless/base-debian13`. It still runs as the `nonroot` user and has no shell.
+- **Expect memory to stay flat** instead of growing with uptime. Memory accumulated by the leak is released when the replica restarts with v0.5.1.
+
+### Bug fixes
+
+- QUIC connection leak ([#214](https://github.com/armadakv/armada/pull/214))
+- build the Docker image with cgo ([#215](https://github.com/armadakv/armada/pull/215))
+
 ## v0.5.0 - 2026-12-03
 
 ### About this release
