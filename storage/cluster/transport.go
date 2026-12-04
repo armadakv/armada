@@ -238,7 +238,9 @@ func (t *QUICTransport) FinalAdvertiseAddr(ip string, port int) (net.IP, int, er
 // this path.  The underlying QUIC connection is pooled so the TLS handshake
 // cost is paid only once per peer.
 func (t *QUICTransport) WriteTo(b []byte, addr string) (time.Time, error) {
-	conn, err := t.pooledDial(addr)
+	ctx, cancel := context.WithTimeout(t.ctx, gossipDialTimeout)
+	defer cancel()
+	conn, err := t.pooledDial(ctx, addr)
 	if err != nil {
 		return time.Time{}, err
 	}
@@ -246,7 +248,7 @@ func (t *QUICTransport) WriteTo(b []byte, addr string) (time.Time, error) {
 	sent := time.Now()
 	if err := conn.SendDatagram(b); err != nil {
 		// Connection may be dead — evict so the next probe gets a fresh one.
-		t.evictConn(addr)
+		t.evictConn(addr, conn)
 		return time.Time{}, err
 	}
 	return sent, nil
@@ -256,45 +258,44 @@ func (t *QUICTransport) WriteTo(b []byte, addr string) (time.Time, error) {
 func (t *QUICTransport) PacketCh() <-chan *memberlist.Packet { return t.packetCh }
 
 // DialTimeout opens a reliable stream connection to addr (used for anti-entropy).
-// A fresh QUIC connection is dialled for each stream so that memberlist can
-// close the connection independently.
+// The stream is opened on the pooled connection to addr, the same one gossip
+// datagrams use, so a push-pull costs one stream rather than one connection.
+// Pooled connections send keep-alives and never idle out, so a connection
+// dialled per stream would stay open on both sides for good.
 func (t *QUICTransport) DialTimeout(addr string, timeout time.Duration) (net.Conn, error) {
-	udpAddr, err := net.ResolveUDPAddr("udp", addr)
-	if err != nil {
-		return nil, err
-	}
-
 	ctx, cancel := context.WithTimeout(t.ctx, timeout)
 	defer cancel()
 
-	conn, err := t.quicTransport.Dial(ctx, udpAddr, tlsForAddr(t.clientTLS, addr), &quic.Config{
-		MaxIdleTimeout:  gossipIdleTimeout,
-		KeepAlivePeriod: gossipKeepAlive,
-		EnableDatagrams: true,
-	})
-	if err != nil {
-		return nil, err
+	for retried := false; ; retried = true {
+		conn, err := t.pooledDial(ctx, addr)
+		if err != nil {
+			return nil, err
+		}
+		stream, err := openRelayStream(ctx, conn)
+		if err == nil {
+			return &quicStreamConn{conn: conn, stream: stream}, nil
+		}
+		// A pooled connection can die before its eviction runs. Drop it and
+		// dial once more; any other failure goes back to memberlist.
+		if retried || ctx.Err() != nil || conn.Context().Err() == nil {
+			return nil, err
+		}
+		t.evictConn(addr, conn)
 	}
+}
 
+// openRelayStream opens a stream on conn and marks it as a relay stream.
+func openRelayStream(ctx context.Context, conn *quic.Conn) (*quic.Stream, error) {
 	stream, err := conn.OpenStreamSync(ctx)
 	if err != nil {
-		_ = conn.CloseWithError(0, "")
 		return nil, err
 	}
-
-	// Tell the remote side this is a relay stream.
 	if _, err := stream.Write([]byte{gossipRelayStreamType}); err != nil {
 		stream.CancelWrite(0)
-		_ = conn.CloseWithError(0, "")
+		stream.CancelRead(0)
 		return nil, err
 	}
-
-	// Keep closeConn false: memberlist's SendReliable (which uses DialTimeout)
-	// closes the stream when done, but the server-side serveStream goroutine
-	// may still be reading buffered data. Closing the connection immediately
-	// would race with that read. The QUIC connection is cleaned up by idle
-	// timeout; the underlying quicTransport.Close() in Shutdown also handles it.
-	return &quicStreamConn{conn: conn, stream: stream, closeConn: false}, nil
+	return stream, nil
 }
 
 // StreamCh returns the channel on which incoming relay streams are delivered.
@@ -400,11 +401,11 @@ func (t *QUICTransport) serveStream(conn *quic.Conn, stream *quic.Stream) {
 }
 
 // serveRelayStream wraps the stream as a net.Conn and pushes it to streamCh.
-// The connection is NOT closed here; the consumer of streamCh is responsible
-// for closing the stream only (closeConn: false).
+// The consumer of streamCh closes the stream; the connection stays open for
+// further datagrams and streams from the peer.
 func (t *QUICTransport) serveRelayStream(conn *quic.Conn, stream *quic.Stream) {
 	select {
-	case t.streamCh <- &quicStreamConn{conn: conn, stream: stream, closeConn: false}:
+	case t.streamCh <- &quicStreamConn{conn: conn, stream: stream}:
 	case <-t.ctx.Done():
 		stream.CancelRead(0)
 	}
@@ -415,7 +416,7 @@ func (t *QUICTransport) serveRelayStream(conn *quic.Conn, stream *quic.Stream) {
 // -----------------------------------------------------------------------
 
 // pooledDial returns a pooled QUIC connection to addr, creating one if needed.
-func (t *QUICTransport) pooledDial(addr string) (*quic.Conn, error) {
+func (t *QUICTransport) pooledDial(ctx context.Context, addr string) (*quic.Conn, error) {
 	t.connMu.Lock()
 	conn, ok := t.connPool[addr]
 	t.connMu.Unlock()
@@ -427,9 +428,6 @@ func (t *QUICTransport) pooledDial(addr string) (*quic.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-
-	ctx, cancel := context.WithTimeout(t.ctx, gossipDialTimeout)
-	defer cancel()
 
 	conn, err = t.quicTransport.Dial(ctx, udpAddr, tlsForAddr(t.clientTLS, addr), &quic.Config{
 		MaxIdleTimeout:  gossipIdleTimeout,
@@ -454,7 +452,7 @@ func (t *QUICTransport) pooledDial(addr string) (*quic.Conn, error) {
 	t.wg.Go(func() {
 		select {
 		case <-conn.Context().Done():
-			t.evictConn(addr)
+			t.evictConn(addr, conn)
 		case <-t.ctx.Done():
 		}
 	})
@@ -462,9 +460,13 @@ func (t *QUICTransport) pooledDial(addr string) (*quic.Conn, error) {
 	return conn, nil
 }
 
-func (t *QUICTransport) evictConn(addr string) {
+// evictConn removes conn from the pool, unless addr already maps to a newer
+// connection.
+func (t *QUICTransport) evictConn(addr string, conn *quic.Conn) {
 	t.connMu.Lock()
-	delete(t.connPool, addr)
+	if t.connPool[addr] == conn {
+		delete(t.connPool, addr)
+	}
 	t.connMu.Unlock()
 }
 
@@ -473,25 +475,24 @@ func (t *QUICTransport) evictConn(addr string) {
 // -----------------------------------------------------------------------
 
 // quicStreamConn wraps a quic.Stream and its parent quic.Conn to expose the
-// net.Conn interface required by memberlist relay streams.
-//
-// When closeConn is true (client-side / DialTimeout), Close() shuts down both
-// the stream and the QUIC connection.  When false (server-side / StreamCh),
-// only the stream is closed so that serveConn can continue accepting further
-// streams on the same connection.
+// net.Conn interface required by memberlist relay streams. Close ends only the
+// stream; the connection is shared with other streams and gossip datagrams.
 type quicStreamConn struct {
-	conn      *quic.Conn
-	stream    *quic.Stream
-	closeConn bool
+	conn   *quic.Conn
+	stream *quic.Stream
 }
 
 func (c *quicStreamConn) Read(b []byte) (int, error)  { return c.stream.Read(b) }
 func (c *quicStreamConn) Write(b []byte) (int, error) { return c.stream.Write(b) }
+
+// Close sends what was written, followed by FIN, and stops reading. A stream
+// only frees its slot in the peer's stream limit once both directions are
+// done, and memberlist does not always read the stream to EOF. Closing never
+// fails: when the peer has already stopped reading, it has read everything it
+// wanted, and only the FIN is refused.
 func (c *quicStreamConn) Close() error {
 	_ = c.stream.Close()
-	if c.closeConn {
-		return c.conn.CloseWithError(0, "")
-	}
+	c.stream.CancelRead(0)
 	return nil
 }
 func (c *quicStreamConn) LocalAddr() net.Addr               { return c.conn.LocalAddr() }
