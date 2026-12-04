@@ -11,6 +11,13 @@ Release sections are generated from merged pull request titles when a release is
 [Contributing](contributing.md#release-notes). The same notes become the body of the GitHub release,
 where the maintainer adds the highlights and upgrade notes by hand.
 
+## v0.5.1 - 2026-12-04
+
+### Bug fixes
+
+- QUIC connection leak ([#214](https://github.com/armadakv/armada/pull/214))
+- build the Docker image with cgo ([#215](https://github.com/armadakv/armada/pull/215))
+
 ## v0.5.0 - 2026-12-03
 
 ### About this release
