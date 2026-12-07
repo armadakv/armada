@@ -81,6 +81,14 @@ Get a key or range of keys.
 
 **--linearizable**: Use a linearizable read instead of the default serializable read. (default: false)
 
+**--max-create-rev**="": Only keys created at or before this revision; zero means no bound. (default: 0)
+
+**--max-mod-rev**="": Only keys last modified at or before this revision; zero means no bound. (default: 0)
+
+**--min-create-rev**="": Only keys created at or after this revision; zero means no bound. (default: 0)
+
+**--min-mod-rev**="": Only keys last modified at or after this revision; zero means no bound. (default: 0)
+
 **--prefix**: Get all keys with the supplied key prefix. (default: false)
 
 **--stream**: Stream range results for large result sets. (default: false)
@@ -183,13 +191,29 @@ Transactions contain ordered `cmp`, `then`, and optional `else` sections:
 ```text
 cmp
 value("status") = "pending"
+mod("status") = 42
 then
-put "status" "ready"
+put --prev-kv "status" "ready"
 get "status"
 else
 get "status"
 ```
 
-Supported comparisons are `value("KEY") = "VALUE"` and the `==`, `!=`, `>`, and `<` variants.
-Supported operations are `get KEY [RANGE_END]`, `put KEY VALUE`, and `delete KEY [RANGE_END]`.
-Quote keys and values containing whitespace. Lines beginning with `#` and blank lines are ignored.
+Comparisons (all must hold for `then` to run, otherwise `else` runs):
+
+- `value(KEY) OP VALUE` compares the key's value.
+- `create(KEY) OP REVISION` compares the key's creation revision; `create(KEY) = 0` holds when the key is absent.
+- `mod(KEY) OP REVISION` compares the key's last modification revision, e.g. for compare-and-swap.
+- `exists(KEY)` holds when the key exists.
+
+`OP` is `=` (or `==`), `!=`, `>`, or `<`. Every comparison also takes a range end, `value(KEY, RANGE_END)`,
+to compare every key in `[KEY, RANGE_END)`; `exists(KEY, RANGE_END)` holds when any key in the range exists.
+A missing key has creation and modification revision 0.
+
+Operations, with their options before the key:
+
+- `get [--prefix | --from-key] [--keys-only | --count-only] KEY [RANGE_END]`
+- `put [--prev-kv] KEY VALUE`
+- `delete [--prefix | --from-key] [--prev-kv] KEY [RANGE_END]`
+
+Quote keys and values containing whitespace, commas, or parentheses. Lines beginning with `#` and blank lines are ignored.
