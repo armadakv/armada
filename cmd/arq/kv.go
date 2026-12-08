@@ -43,8 +43,10 @@ With --write-out=json, streamed responses are emitted as one JSON object per lin
 
 Reads are serializable by default: the replica that receives the request answers from its own state,
 which is fast but can miss the most recent writes. --linearizable makes the read reflect every write
-acknowledged before it, at the cost of a round trip to the table's leader. The Go and Java clients
-read linearizably by default.
+that the connected cluster acknowledged before it, at the cost of a round trip to the table's Raft
+leader in that cluster. It does not wait for cross-cluster replication: on a follower cluster, writes
+already acknowledged by the leader cluster may not have arrived yet, so read from the leader cluster
+when you need them. The Go and Java clients read linearizably by default.
 
 --min-mod-rev, --max-mod-rev, --min-create-rev, and --max-create-rev keep only the live keys whose
 latest modification revision or creation revision is within the inclusive bounds; zero leaves a
