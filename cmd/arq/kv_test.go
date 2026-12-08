@@ -50,6 +50,24 @@ func TestBuildRangeRequest(t *testing.T) {
 		require.Equal(t, []byte{0}, request.GetRangeEnd())
 	})
 
+	t.Run("revision filters", func(t *testing.T) {
+		request, err := buildRangeRequest("users", []string{"a", "z"}, getOptions{minModRev: 100, maxModRev: 200, minCreateRev: 5})
+		require.NoError(t, err)
+		require.Equal(t, int64(100), request.GetMinModRevision())
+		require.Equal(t, int64(200), request.GetMaxModRevision())
+		require.Equal(t, int64(5), request.GetMinCreateRevision())
+		require.Zero(t, request.GetMaxCreateRevision())
+	})
+
+	t.Run("invalid revision filters", func(t *testing.T) {
+		_, err := buildRangeRequest("users", []string{"a"}, getOptions{minModRev: -1})
+		require.ErrorContains(t, err, "must not be negative")
+		_, err = buildRangeRequest("users", []string{"a"}, getOptions{minCreateRev: 10, maxCreateRev: 5})
+		require.ErrorContains(t, err, "--min-create-rev must not be greater than --max-create-rev")
+		_, err = buildRangeRequest("users", []string{"a"}, getOptions{minModRev: 10})
+		require.NoError(t, err, "an open maximum allows any minimum")
+	})
+
 	t.Run("missing table", func(t *testing.T) {
 		_, err := buildRangeRequest("", []string{"alice"}, getOptions{})
 		require.ErrorContains(t, err, "--table")

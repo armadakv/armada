@@ -23,6 +23,10 @@ type getOptions struct {
 	countOnly    bool
 	stream       bool
 	valueOnly    bool
+	minModRev    int64
+	maxModRev    int64
+	minCreateRev int64
+	maxCreateRev int64
 }
 
 var getCmd = &cli.Command{
@@ -34,7 +38,11 @@ var getCmd = &cli.Command{
 
 Use --prefix for all keys sharing a prefix, --from-key for all keys greater than or equal to key,
 or --all to scan the complete table. --stream uses IterateRange and is suitable for large ranges.
-With --write-out=json, streamed responses are emitted as one JSON object per line.`,
+With --write-out=json, streamed responses are emitted as one JSON object per line.
+
+--min-mod-rev, --max-mod-rev, --min-create-rev, and --max-create-rev keep only the live keys whose
+latest modification revision or creation revision is within the inclusive bounds; zero leaves a
+bound open. Filtering happens before counting and limiting.`,
 	Flags: []cli.Flag{
 		&cli.BoolFlag{Name: "prefix", Usage: "Get all keys with the supplied key prefix."},
 		&cli.BoolFlag{Name: "from-key", Usage: "Get all keys greater than or equal to the supplied key."},
@@ -45,6 +53,10 @@ With --write-out=json, streamed responses are emitted as one JSON object per lin
 		&cli.BoolFlag{Name: "count-only", Usage: "Return only the number of matching keys."},
 		&cli.BoolFlag{Name: "stream", Usage: "Stream range results for large result sets."},
 		&cli.BoolFlag{Name: "value-only", Usage: "Print values without keys in simple output."},
+		&cli.Int64Flag{Name: "min-mod-rev", Usage: "Only keys last modified at or after this revision; zero means no bound."},
+		&cli.Int64Flag{Name: "max-mod-rev", Usage: "Only keys last modified at or before this revision; zero means no bound."},
+		&cli.Int64Flag{Name: "min-create-rev", Usage: "Only keys created at or after this revision; zero means no bound."},
+		&cli.Int64Flag{Name: "max-create-rev", Usage: "Only keys created at or before this revision; zero means no bound."},
 	},
 	Action: func(ctx context.Context, c *cli.Command) error {
 		opts := getOptions{
@@ -57,6 +69,10 @@ With --write-out=json, streamed responses are emitted as one JSON object per lin
 			countOnly:    c.Bool("count-only"),
 			stream:       c.Bool("stream"),
 			valueOnly:    c.Bool("value-only"),
+			minModRev:    c.Int64("min-mod-rev"),
+			maxModRev:    c.Int64("max-mod-rev"),
+			minCreateRev: c.Int64("min-create-rev"),
+			maxCreateRev: c.Int64("max-create-rev"),
 		}
 		request, err := buildRangeRequest(k.String("table"), c.Args().Slice(), opts)
 		if err != nil {
@@ -114,6 +130,12 @@ func buildRangeRequest(table string, args []string, opts getOptions) (*armadapb.
 	if opts.countOnly && opts.stream {
 		return nil, fmt.Errorf("--count-only cannot be used with --stream")
 	}
+	if err := checkRevisionBounds("mod", opts.minModRev, opts.maxModRev); err != nil {
+		return nil, err
+	}
+	if err := checkRevisionBounds("create", opts.minCreateRev, opts.maxCreateRev); err != nil {
+		return nil, err
+	}
 
 	rangeModes := 0
 	for _, enabled := range []bool{opts.prefix, opts.fromKey, opts.all} {
@@ -153,14 +175,30 @@ func buildRangeRequest(table string, args []string, opts getOptions) (*armadapb.
 	}
 
 	return &armadapb.RangeRequest{
-		Table:        []byte(table),
-		Key:          key,
-		RangeEnd:     rangeEnd,
-		Limit:        opts.limit,
-		Linearizable: opts.linearizable,
-		KeysOnly:     opts.keysOnly,
-		CountOnly:    opts.countOnly,
+		Table:             []byte(table),
+		Key:               key,
+		RangeEnd:          rangeEnd,
+		Limit:             opts.limit,
+		Linearizable:      opts.linearizable,
+		KeysOnly:          opts.keysOnly,
+		CountOnly:         opts.countOnly,
+		MinModRevision:    opts.minModRev,
+		MaxModRevision:    opts.maxModRev,
+		MinCreateRevision: opts.minCreateRev,
+		MaxCreateRevision: opts.maxCreateRev,
 	}, nil
+}
+
+// checkRevisionBounds rejects the bounds the server rejects: negative values and a nonzero minimum
+// above a nonzero maximum.
+func checkRevisionBounds(kind string, minRev, maxRev int64) error {
+	if minRev < 0 || maxRev < 0 {
+		return fmt.Errorf("--min-%[1]s-rev and --max-%[1]s-rev must not be negative", kind)
+	}
+	if minRev != 0 && maxRev != 0 && minRev > maxRev {
+		return fmt.Errorf("--min-%[1]s-rev must not be greater than --max-%[1]s-rev", kind)
+	}
+	return nil
 }
 
 func writeRange(w io.Writer, response *armadapb.RangeResponse, opts getOptions) error {
