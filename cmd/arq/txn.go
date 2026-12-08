@@ -49,9 +49,9 @@ A missing key has creation and modification revision 0.
 
 Operations, with their options before the key:
 
-- ` + "`get [--prefix | --from-key] [--keys-only | --count-only] KEY [RANGE_END]`" + `
+- ` + "`get [--prefix | --from-key | --to-key] [--keys-only | --count-only] KEY [RANGE_END]`" + `
 - ` + "`put [--prev-kv] KEY VALUE`" + `
-- ` + "`delete [--prefix | --from-key] [--prev-kv] KEY [RANGE_END]`" + `
+- ` + "`delete [--prefix | --from-key | --to-key] [--prev-kv] KEY [RANGE_END]`" + `
 
 Quote keys and values containing whitespace, commas, or parentheses. Lines beginning with ` + "`#`" + ` and blank lines are ignored.
 `
@@ -63,8 +63,8 @@ var txnCmd = &cli.Command{
 and else sections. Each section starts with its name on a line by itself. Comparisons are
 value(KEY) OP VALUE, create(KEY) OP REVISION, mod(KEY) OP REVISION, and exists(KEY), where OP is
 =, !=, >, or <; each also accepts a range end, e.g. exists(KEY, RANGE_END). Operations are
-get [--prefix|--from-key] [--keys-only|--count-only] KEY [RANGE_END], put [--prev-kv] KEY VALUE,
-and delete [--prefix|--from-key] [--prev-kv] KEY [RANGE_END]. Empty cmp and else sections are allowed.
+get [--prefix|--from-key|--to-key] [--keys-only|--count-only] KEY [RANGE_END], put [--prev-kv] KEY VALUE,
+and delete [--prefix|--from-key|--to-key] [--prev-kv] KEY [RANGE_END]. Empty cmp and else sections are allowed.
 
 Example:
   cmp
@@ -363,27 +363,17 @@ func operationOptions(words []string, allowed ...string) (map[string]bool, []str
 	return options, words[i:], nil
 }
 
-// operationRangeEnd resolves the range end of a get or delete operation from its arguments and
-// --prefix/--from-key options.
-func operationRangeEnd(name string, args []string, options map[string]bool) ([]byte, error) {
+// operationRange resolves the key and range end of a get or delete operation from its arguments
+// and --prefix, --from-key, or --to-key options, like the get and delete commands.
+func operationRange(name string, args []string, options map[string]bool) ([]byte, []byte, error) {
 	if len(args) < 1 || len(args) > 2 || args[0] == "" {
-		return nil, fmt.Errorf("%s requires KEY and optional RANGE_END", name)
+		return nil, nil, fmt.Errorf("%s requires KEY and optional RANGE_END", name)
 	}
-	if options["prefix"] && options["from-key"] {
-		return nil, fmt.Errorf("%s: only one of --prefix and --from-key may be used", name)
+	key, rangeEnd, err := resolveRange(name, args, rangeMode{prefix: options["prefix"], fromKey: options["from-key"], toKey: options["to-key"]})
+	if err != nil {
+		return nil, nil, fmt.Errorf("%s: %w", name, err)
 	}
-	switch {
-	case len(args) == 2:
-		if options["prefix"] || options["from-key"] {
-			return nil, fmt.Errorf("%s: an explicit RANGE_END cannot be used with --prefix or --from-key", name)
-		}
-		return []byte(args[1]), nil
-	case options["prefix"]:
-		return prefixRangeEnd([]byte(args[0])), nil
-	case options["from-key"]:
-		return []byte{0}, nil
-	}
-	return nil, nil
+	return key, rangeEnd, nil
 }
 
 func parseTxnOperation(line string) (*armadapb.RequestOp, error) {
@@ -397,19 +387,19 @@ func parseTxnOperation(line string) (*armadapb.RequestOp, error) {
 	name := strings.ToLower(words[0])
 	switch name {
 	case "get", "query":
-		options, args, err := operationOptions(words[1:], "prefix", "from-key", "keys-only", "count-only")
+		options, args, err := operationOptions(words[1:], "prefix", "from-key", "to-key", "keys-only", "count-only")
 		if err != nil {
 			return nil, err
 		}
 		if options["keys-only"] && options["count-only"] {
 			return nil, fmt.Errorf("get: --keys-only and --count-only cannot be used together")
 		}
-		rangeEnd, err := operationRangeEnd("get", args, options)
+		key, rangeEnd, err := operationRange("get", args, options)
 		if err != nil {
 			return nil, err
 		}
 		op := &armadapb.RequestOp_Range{
-			Key:       []byte(args[0]),
+			Key:       key,
 			RangeEnd:  rangeEnd,
 			KeysOnly:  options["keys-only"],
 			CountOnly: options["count-only"],
@@ -426,15 +416,15 @@ func parseTxnOperation(line string) (*armadapb.RequestOp, error) {
 		op := &armadapb.RequestOp_Put{Key: []byte(args[0]), Value: []byte(args[1]), PrevKv: options["prev-kv"]}
 		return &armadapb.RequestOp{Request: &armadapb.RequestOp_RequestPut{RequestPut: op}}, nil
 	case "delete", "del", "rm":
-		options, args, err := operationOptions(words[1:], "prefix", "from-key", "prev-kv")
+		options, args, err := operationOptions(words[1:], "prefix", "from-key", "to-key", "prev-kv")
 		if err != nil {
 			return nil, err
 		}
-		rangeEnd, err := operationRangeEnd("delete", args, options)
+		key, rangeEnd, err := operationRange("delete", args, options)
 		if err != nil {
 			return nil, err
 		}
-		op := &armadapb.RequestOp_DeleteRange{Key: []byte(args[0]), RangeEnd: rangeEnd, Count: true, PrevKv: options["prev-kv"]}
+		op := &armadapb.RequestOp_DeleteRange{Key: key, RangeEnd: rangeEnd, Count: true, PrevKv: options["prev-kv"]}
 		return &armadapb.RequestOp{Request: &armadapb.RequestOp_RequestDeleteRange{RequestDeleteRange: op}}, nil
 	default:
 		return nil, fmt.Errorf("unsupported operation %q", words[0])

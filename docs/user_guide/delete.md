@@ -109,9 +109,12 @@ DeleteResponse resp = kv.delete(table, fromUtf8String("key_1"),
 ```
 <!-- /tabs -->
 
-`key` set to `\0` deletes every key-value pair with a key smaller than the provided `range_end`. `arq` has no form for this, because a NUL byte cannot be passed as a shell argument.
+`key` set to `\0` deletes every key-value pair with a key smaller than the provided `range_end`. With `arq`, use `--to-key`.
 
 <!-- tabs -->
+```bash title="arq"
+arq -t armada-test delete --to-key key_1
+```
 ```bash title="grpcurl"
 grpcurl -plaintext "-d={
     \"table\": \"$(echo -n "armada-test" | base64)\",

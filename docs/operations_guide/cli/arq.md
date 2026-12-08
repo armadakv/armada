@@ -93,6 +93,8 @@ Get a key or range of keys.
 
 **--stream**: Stream range results for large result sets. (default: false)
 
+**--to-key**: Get all keys smaller than the supplied key. (default: false)
+
 **--value-only**: Print values without keys in simple output. (default: false)
 
 ### help, h
@@ -126,6 +128,8 @@ Delete a key or range of keys.
 **--prefix**: Delete all keys with the supplied key prefix. (default: false)
 
 **--prev-kv**: Return deleted key-value pairs. (default: false)
+
+**--to-key**: Delete all keys smaller than the supplied key. (default: false)
 
 ### help, h
 
@@ -212,8 +216,8 @@ A missing key has creation and modification revision 0.
 
 Operations, with their options before the key:
 
-- `get [--prefix | --from-key] [--keys-only | --count-only] KEY [RANGE_END]`
+- `get [--prefix | --from-key | --to-key] [--keys-only | --count-only] KEY [RANGE_END]`
 - `put [--prev-kv] KEY VALUE`
-- `delete [--prefix | --from-key] [--prev-kv] KEY [RANGE_END]`
+- `delete [--prefix | --from-key | --to-key] [--prev-kv] KEY [RANGE_END]`
 
 Quote keys and values containing whitespace, commas, or parentheses. Lines beginning with `#` and blank lines are ignored.

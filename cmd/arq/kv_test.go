@@ -50,6 +50,21 @@ func TestBuildRangeRequest(t *testing.T) {
 		require.Equal(t, []byte{0}, request.GetRangeEnd())
 	})
 
+	t.Run("to key", func(t *testing.T) {
+		request, err := buildRangeRequest("users", []string{"key_1"}, getOptions{toKey: true})
+		require.NoError(t, err)
+		require.Equal(t, []byte{0}, request.GetKey())
+		require.Equal(t, []byte("key_1"), request.GetRangeEnd())
+		_, err = buildRangeRequest("users", []string{"a", "b"}, getOptions{toKey: true})
+		require.ErrorContains(t, err, "explicit range-end")
+		_, err = buildRangeRequest("users", []string{"a"}, getOptions{toKey: true, fromKey: true})
+		require.ErrorContains(t, err, "only one of")
+		del, err := buildDeleteRequest("users", []string{"key_1"}, deleteOptions{toKey: true})
+		require.NoError(t, err)
+		require.Equal(t, []byte{0}, del.GetKey())
+		require.Equal(t, []byte("key_1"), del.GetRangeEnd())
+	})
+
 	t.Run("revision filters", func(t *testing.T) {
 		request, err := buildRangeRequest("users", []string{"a", "z"}, getOptions{minModRev: 100, maxModRev: 200, minCreateRev: 5})
 		require.NoError(t, err)

@@ -105,6 +105,11 @@ func TestParseTxnOperationOptions(t *testing.T) {
 	require.True(t, op.GetRequestRange().GetKeysOnly())
 	require.Equal(t, []byte("brba;"), op.GetRequestRange().GetRangeEnd())
 
+	op, err = parseTxnOperation(`get --to-key key_1`)
+	require.NoError(t, err)
+	require.Equal(t, []byte{0}, op.GetRequestRange().GetKey())
+	require.Equal(t, []byte("key_1"), op.GetRequestRange().GetRangeEnd())
+
 	op, err = parseTxnOperation(`delete --from-key --prev-kv k`)
 	require.NoError(t, err)
 	require.Equal(t, []byte{0}, op.GetRequestDeleteRange().GetRangeEnd())
@@ -113,7 +118,7 @@ func TestParseTxnOperationOptions(t *testing.T) {
 	for line, want := range map[string]string{
 		`put --count-only k v`:           "unsupported option",
 		`get --keys-only --count-only k`: "cannot be used together",
-		`get --prefix k l`:               "explicit RANGE_END",
+		`get --prefix k l`:               "explicit range-end",
 		`delete --prefix --from-key k`:   "only one of",
 		`get --keys-only`:                "requires KEY",
 	} {
