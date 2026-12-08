@@ -201,11 +201,14 @@ try (Stream<GetResponse> pages = kv.iterate(table, fromUtf8String("key_1"),
 ```
 <!-- /tabs -->
 
-`key` set to `\0` lists every key-value pair with a key smaller than the provided `range_end`. `arq` has no form for this, because a NUL byte cannot be passed as a shell argument.
+`key` set to `\0` lists every key-value pair with a key smaller than the provided `range_end`. With `arq`, use `--to-key`.
 
 If table is smaller than 4MB in size:
 
 <!-- tabs -->
+```bash title="arq"
+arq -t armada-test get --to-key key_1
+```
 ```bash title="grpcurl"
 grpcurl -plaintext "-d={
     \"table\": \"$(echo -n "armada-test" | base64)\",
@@ -226,6 +229,9 @@ GetResponse resp = kv.get(table, nul,
 For the larger tables use a streaming method:
 
 <!-- tabs -->
+```bash title="arq"
+arq -t armada-test get --stream --to-key key_1
+```
 ```bash title="grpcurl"
 grpcurl -plaintext "-d={
     \"table\": \"$(echo -n "armada-test" | base64)\",

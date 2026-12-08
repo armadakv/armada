@@ -16,6 +16,7 @@ import (
 type getOptions struct {
 	prefix       bool
 	fromKey      bool
+	toKey        bool
 	all          bool
 	limit        int64
 	linearizable bool
@@ -37,8 +38,13 @@ var getCmd = &cli.Command{
 	Description: `Get a key or the right-open key range [key, range-end) from the configured table.
 
 Use --prefix for all keys sharing a prefix, --from-key for all keys greater than or equal to key,
-or --all to scan the complete table. --stream uses IterateRange and is suitable for large ranges.
+--to-key for all keys smaller than key, or --all to scan the complete table. --stream uses IterateRange and is suitable for large ranges.
 With --write-out=json, streamed responses are emitted as one JSON object per line.
+
+Reads are serializable by default: the replica that receives the request answers from its own state,
+which is fast but can miss the most recent writes. --linearizable makes the read reflect every write
+acknowledged before it, at the cost of a round trip to the table's leader. The Go and Java clients
+read linearizably by default.
 
 --min-mod-rev, --max-mod-rev, --min-create-rev, and --max-create-rev keep only the live keys whose
 latest modification revision or creation revision is within the inclusive bounds; zero leaves a
@@ -46,6 +52,7 @@ bound open. Filtering happens before counting and limiting.`,
 	Flags: []cli.Flag{
 		&cli.BoolFlag{Name: "prefix", Usage: "Get all keys with the supplied key prefix."},
 		&cli.BoolFlag{Name: "from-key", Usage: "Get all keys greater than or equal to the supplied key."},
+		&cli.BoolFlag{Name: "to-key", Usage: "Get all keys smaller than the supplied key."},
 		&cli.BoolFlag{Name: "all", Usage: "Get all keys in the table; no key argument is accepted."},
 		&cli.Int64Flag{Name: "limit", Usage: "Maximum number of keys to return; zero means no limit."},
 		&cli.BoolFlag{Name: "linearizable", Usage: "Use a linearizable read instead of the default serializable read."},
@@ -62,6 +69,7 @@ bound open. Filtering happens before counting and limiting.`,
 		opts := getOptions{
 			prefix:       c.Bool("prefix"),
 			fromKey:      c.Bool("from-key"),
+			toKey:        c.Bool("to-key"),
 			all:          c.Bool("all"),
 			limit:        c.Int64("limit"),
 			linearizable: c.Bool("linearizable"),
@@ -137,41 +145,9 @@ func buildRangeRequest(table string, args []string, opts getOptions) (*armadapb.
 		return nil, err
 	}
 
-	rangeModes := 0
-	for _, enabled := range []bool{opts.prefix, opts.fromKey, opts.all} {
-		if enabled {
-			rangeModes++
-		}
-	}
-	if rangeModes > 1 {
-		return nil, fmt.Errorf("only one of --prefix, --from-key, and --all may be used")
-	}
-
-	var key, rangeEnd []byte
-	if opts.all {
-		if len(args) != 0 {
-			return nil, fmt.Errorf("--all does not accept key arguments")
-		}
-		key = []byte{0}
-		rangeEnd = []byte{0}
-	} else {
-		if len(args) < 1 || args[0] == "" {
-			return nil, fmt.Errorf("key must be provided")
-		}
-		if len(args) > 2 {
-			return nil, fmt.Errorf("get accepts at most a key and range-end")
-		}
-		key = []byte(args[0])
-		if len(args) == 2 {
-			if opts.prefix || opts.fromKey {
-				return nil, fmt.Errorf("an explicit range-end cannot be used with --prefix or --from-key")
-			}
-			rangeEnd = []byte(args[1])
-		} else if opts.prefix {
-			rangeEnd = prefixRangeEnd(key)
-		} else if opts.fromKey {
-			rangeEnd = []byte{0}
-		}
+	key, rangeEnd, err := resolveRange("get", args, rangeMode{prefix: opts.prefix, fromKey: opts.fromKey, toKey: opts.toKey, all: opts.all})
+	if err != nil {
+		return nil, err
 	}
 
 	return &armadapb.RangeRequest{
@@ -211,6 +187,7 @@ func writeRange(w io.Writer, response *armadapb.RangeResponse, opts getOptions) 
 type deleteOptions struct {
 	prefix  bool
 	fromKey bool
+	toKey   bool
 	all     bool
 	prevKV  bool
 	count   bool
@@ -268,12 +245,13 @@ var deleteCmd = &cli.Command{
 	Flags: []cli.Flag{
 		&cli.BoolFlag{Name: "prefix", Usage: "Delete all keys with the supplied key prefix."},
 		&cli.BoolFlag{Name: "from-key", Usage: "Delete all keys greater than or equal to the supplied key."},
+		&cli.BoolFlag{Name: "to-key", Usage: "Delete all keys smaller than the supplied key."},
 		&cli.BoolFlag{Name: "all", Usage: "Delete all keys in the table; no key argument is accepted."},
 		&cli.BoolFlag{Name: "prev-kv", Usage: "Return deleted key-value pairs."},
 		&cli.BoolFlag{Name: "count", Usage: "Count and return the number of deleted keys."},
 	},
 	Action: func(ctx context.Context, c *cli.Command) error {
-		opts := deleteOptions{prefix: c.Bool("prefix"), fromKey: c.Bool("from-key"), all: c.Bool("all"), prevKV: c.Bool("prev-kv"), count: c.Bool("count")}
+		opts := deleteOptions{prefix: c.Bool("prefix"), fromKey: c.Bool("from-key"), toKey: c.Bool("to-key"), all: c.Bool("all"), prevKV: c.Bool("prev-kv"), count: c.Bool("count")}
 		request, err := buildDeleteRequest(k.String("table"), c.Args().Slice(), opts)
 		if err != nil {
 			return cli.Exit(err.Error(), 1)
@@ -308,40 +286,9 @@ func buildDeleteRequest(table string, args []string, opts deleteOptions) (*armad
 	if table == "" {
 		return nil, fmt.Errorf("--table must be provided")
 	}
-	rangeModes := 0
-	for _, enabled := range []bool{opts.prefix, opts.fromKey, opts.all} {
-		if enabled {
-			rangeModes++
-		}
-	}
-	if rangeModes > 1 {
-		return nil, fmt.Errorf("only one of --prefix, --from-key, and --all may be used")
-	}
-
-	var key, rangeEnd []byte
-	if opts.all {
-		if len(args) != 0 {
-			return nil, fmt.Errorf("--all does not accept key arguments")
-		}
-		key = []byte{0}
-		rangeEnd = []byte{0}
-	} else if len(args) < 1 || args[0] == "" {
-		return nil, fmt.Errorf("key must be provided")
-	} else if len(args) > 2 {
-		return nil, fmt.Errorf("delete accepts at most a key and range-end")
-	} else if len(args) == 2 {
-		key = []byte(args[0])
-		if opts.prefix || opts.fromKey {
-			return nil, fmt.Errorf("an explicit range-end cannot be used with --prefix or --from-key")
-		}
-		rangeEnd = []byte(args[1])
-	} else {
-		key = []byte(args[0])
-		if opts.prefix {
-			rangeEnd = prefixRangeEnd(key)
-		} else if opts.fromKey {
-			rangeEnd = []byte{0}
-		}
+	key, rangeEnd, err := resolveRange("delete", args, rangeMode{prefix: opts.prefix, fromKey: opts.fromKey, toKey: opts.toKey, all: opts.all})
+	if err != nil {
+		return nil, err
 	}
 	return &armadapb.DeleteRangeRequest{
 		Table:    []byte(table),
@@ -350,6 +297,53 @@ func buildDeleteRequest(table string, args []string, opts deleteOptions) (*armad
 		PrevKv:   opts.prevKV,
 		Count:    opts.count,
 	}, nil
+}
+
+type rangeMode struct {
+	prefix, fromKey, toKey, all bool
+}
+
+// resolveRange turns the key arguments and range flags of get and delete into the request's key and
+// range end. --to-key selects [\0, key), which cannot be written as a key argument because a NUL byte
+// cannot be passed on the command line.
+func resolveRange(command string, args []string, mode rangeMode) (key, rangeEnd []byte, err error) {
+	modes := 0
+	for _, enabled := range []bool{mode.prefix, mode.fromKey, mode.toKey, mode.all} {
+		if enabled {
+			modes++
+		}
+	}
+	if modes > 1 {
+		return nil, nil, fmt.Errorf("only one of --prefix, --from-key, --to-key, and --all may be used")
+	}
+	if mode.all {
+		if len(args) != 0 {
+			return nil, nil, fmt.Errorf("--all does not accept key arguments")
+		}
+		return []byte{0}, []byte{0}, nil
+	}
+	if len(args) < 1 || args[0] == "" {
+		return nil, nil, fmt.Errorf("key must be provided")
+	}
+	if len(args) > 2 {
+		return nil, nil, fmt.Errorf("%s accepts at most a key and range-end", command)
+	}
+	key = []byte(args[0])
+	if len(args) == 2 {
+		if mode.prefix || mode.fromKey || mode.toKey {
+			return nil, nil, fmt.Errorf("an explicit range-end cannot be used with --prefix, --from-key, or --to-key")
+		}
+		return key, []byte(args[1]), nil
+	}
+	switch {
+	case mode.prefix:
+		return key, prefixRangeEnd(key), nil
+	case mode.fromKey:
+		return key, []byte{0}, nil
+	case mode.toKey:
+		return []byte{0}, key, nil
+	}
+	return key, nil, nil
 }
 
 func prefixRangeEnd(prefix []byte) []byte {
