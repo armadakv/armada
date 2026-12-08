@@ -23,7 +23,7 @@ func init() {
 		panic(err)
 	}
 	if _, err := gometrics.NewGlobal(&gometrics.Config{
-		ServiceName:          "regatta", // Use client provided service
+		ServiceName:          "armada", // Prefix of the metrics reported through go-metrics, e.g. by memberlist
 		HostName:             "",
 		EnableHostname:       false,            // Enable hostname prefix
 		EnableRuntimeMetrics: false,            // Enable runtime profiling
@@ -36,7 +36,7 @@ func init() {
 	}
 }
 
-// RESTServer is server exposing debug/healthcheck/metrics services of Regatta.
+// RESTServer is server exposing debug/healthcheck/metrics services of Armada.
 type RESTServer struct {
 	addr       string
 	mux        *http.ServeMux

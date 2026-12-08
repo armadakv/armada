@@ -177,13 +177,13 @@ func TestWorker_do(t *testing.T) {
 		}{
 			replicationIndex: prometheus.NewGaugeVec(
 				prometheus.GaugeOpts{
-					Name: "regatta_replication_index",
+					Name: "armada_replication_index",
 					Help: "Regatta replication index",
 				}, []string{"role", "table"},
 			),
 			replicationLeased: prometheus.NewGaugeVec(
 				prometheus.GaugeOpts{
-					Name: "regatta_replication_leased",
+					Name: "armada_replication_leased",
 					Help: "Regatta replication has the worker table leased",
 				}, []string{"table"},
 			),

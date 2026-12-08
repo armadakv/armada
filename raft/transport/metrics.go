@@ -38,27 +38,27 @@ func newTransportMetrics(useMetrics bool,
 ) *transportMetrics {
 	tm := &transportMetrics{useMetrics: useMetrics}
 	if useMetrics {
-		name := "transport_message_connections"
+		name := "armada_transport_message_connections"
 		tm.messageConns = metrics.GetOrCreateGauge(name, msgCount)
-		name = "transport_snapshot_connections"
+		name = "armada_transport_snapshot_connections"
 		tm.snapshotConns = metrics.GetOrCreateGauge(name, ssCount)
-		name = "transport_message_send_failure_total"
+		name = "armada_transport_message_send_failure_total"
 		tm.messageDropped = metrics.GetOrCreateCounter(name)
-		name = "transport_message_send_success_total"
+		name = "armada_transport_message_send_success_total"
 		tm.messageSent = metrics.GetOrCreateCounter(name)
-		name = "transport_snapshot_send_failure_total"
+		name = "armada_transport_snapshot_send_failure_total"
 		tm.snapshotDropped = metrics.GetOrCreateCounter(name)
-		name = "transport_snapshot_send_success_total"
+		name = "armada_transport_snapshot_send_success_total"
 		tm.snapshotSent = metrics.GetOrCreateCounter(name)
-		name = "transport_received_message_total"
+		name = "armada_transport_received_message_total"
 		tm.messageReceived = metrics.GetOrCreateCounter(name)
-		name = "transport_received_message_dropped_total"
+		name = "armada_transport_received_message_dropped_total"
 		tm.messageRecvDropped = metrics.GetOrCreateCounter(name)
-		name = "transport_received_snapshot_total"
+		name = "armada_transport_received_snapshot_total"
 		tm.snapshotReceived = metrics.GetOrCreateCounter(name)
-		name = "transport_failed_message_connection_attempt_total"
+		name = "armada_transport_failed_message_connection_attempt_total"
 		tm.messageConnFailed = metrics.GetOrCreateCounter(name)
-		name = "transport_failed_snapshot_connection_attempt_total"
+		name = "armada_transport_failed_snapshot_connection_attempt_total"
 		tm.snapshotConnFailed = metrics.GetOrCreateCounter(name)
 	}
 	return tm

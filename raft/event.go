@@ -64,26 +64,26 @@ func newRaftEventListener(shardID uint64, replicaID uint64,
 	if useMetrics {
 		el.metricsSet = metrics.NewSet()
 		label := fmt.Sprintf(`{shardid="%d",replicaid="%d"}`, shardID, replicaID)
-		name := fmt.Sprintf(`raftnode_campaign_launched_total%s`, label)
+		name := fmt.Sprintf(`armada_raftnode_campaign_launched_total%s`, label)
 		el.campaignLaunched = el.metricsSet.GetOrCreateCounter(name)
-		name = fmt.Sprintf(`raftnode_campaign_skipped_total%s`, label)
+		name = fmt.Sprintf(`armada_raftnode_campaign_skipped_total%s`, label)
 		el.campaignSkipped = el.metricsSet.GetOrCreateCounter(name)
-		name = fmt.Sprintf(`raftnode_snapshot_rejected_total%s`, label)
+		name = fmt.Sprintf(`armada_raftnode_snapshot_rejected_total%s`, label)
 		el.snapshotRejected = el.metricsSet.GetOrCreateCounter(name)
-		name = fmt.Sprintf(`raftnode_replication_rejected_total%s`, label)
+		name = fmt.Sprintf(`armada_raftnode_replication_rejected_total%s`, label)
 		el.replicationRejected = el.metricsSet.GetOrCreateCounter(name)
-		name = fmt.Sprintf(`raftnode_proposal_dropped_total%s`, label)
+		name = fmt.Sprintf(`armada_raftnode_proposal_dropped_total%s`, label)
 		el.proposalDropped = el.metricsSet.GetOrCreateCounter(name)
-		name = fmt.Sprintf(`raftnode_read_index_dropped_total%s`, label)
+		name = fmt.Sprintf(`armada_raftnode_read_index_dropped_total%s`, label)
 		el.readIndexDropped = el.metricsSet.GetOrCreateCounter(name)
-		name = fmt.Sprintf(`raftnode_has_leader%s`, label)
+		name = fmt.Sprintf(`armada_raftnode_has_leader%s`, label)
 		el.hasLeader = el.metricsSet.GetOrCreateGauge(name, func() float64 {
 			if el.leaderID.Load() == raftio.NoLeader {
 				return 0.0
 			}
 			return 1.0
 		})
-		name = fmt.Sprintf(`raftnode_term%s`, label)
+		name = fmt.Sprintf(`armada_raftnode_term%s`, label)
 		el.term = el.metricsSet.GetOrCreateGauge(name, func() float64 {
 			return float64(el.termValue.Load())
 		})
