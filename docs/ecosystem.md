@@ -8,7 +8,7 @@ order: 5
 # Ecosystem
 Here you can find libraries, projects and SDKs related to the Armada project.
 
-The `regatta-` prefixes in some tool and library names are a legacy of Armada's origins as a
+The `regatta` names that remain, such as the `regatta.v1` gRPC package, are a legacy of Armada's origins as a
 fork of the Regatta project. See [Regatta and Armada](regatta.md) for the full story.
 
 ## CLIs
@@ -16,6 +16,8 @@ Armada ships two official client CLIs:
 
 * [`arctl`](operations_guide/cli/arctl.md) for control-plane maintenance and administration workflows such as backup, restore, and table management.
 * [`arq`](operations_guide/cli/arq.md) for querying and modifying key-value data.
+
+Install them with the install script, see [Installation](operations_guide/cli/index.md#installation).
 
 Community tools include:
 
@@ -25,6 +27,14 @@ Community tools include:
 * [console](https://github.com/armadakv/console) — official web UI for querying, monitoring, and administration of an Armada cluster.
 
 ## Client libraries
-* [armada-go](https://github.com/armadakv/armada-go) — official Go client library. *(Package still published under the legacy `regatta-go` module path.)*
-* [armada-java-core](https://github.com/armadakv/armada-java/tree/main/regatta-java-core) — official low-level client library for JVM languages. *(Artifact still uses the legacy `regatta-java-core` name.)*
-* [armada-java-spring-data](https://github.com/armadakv/armada-java/tree/main/regatta-java-spring-data) — official Spring Data support library for JVM languages. *(Artifact still uses the legacy `regatta-java-spring-data` name.)*
+The official client libraries live in the [armadakv/client](https://github.com/armadakv/client) monorepo. The Go and
+JVM SDKs are released together under one version and tested against Armada release images by a shared conformance suite.
+
+* [Go](https://github.com/armadakv/client/tree/main/go) — `github.com/armadakv/client/go`, with optional plugins for
+  Prometheus metrics, OpenTelemetry tracing, and zap or logrus logging
+  (`github.com/armadakv/client/go/plugin/{arprom,arotel,arzap,arlogrus}`).
+* [Java / JVM](https://github.com/armadakv/client/tree/main/java) — published to Maven Central under `io.armadakv`:
+  `armada-java-core` (client), `armada-java-spring-data` (Spring Data KeyValue integration), `armada-java-test`
+  (JUnit and Testcontainers helpers), and `armada-java-grpc` (generated stubs).
+
+The [User Guide](user_guide/index.md) shows every operation with both clients, next to `arq` and grpcurl.

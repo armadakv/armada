@@ -7,14 +7,16 @@ order: 2
 
 # Deploying Armada to Kubernetes
 
-In order to run Armada cluster, TLS certificates and keys must be generated for the gRPC APIs.
+Armada is deployed with the official [Armada Helm Chart](https://github.com/armadakv/charts), from the
+`https://armadakv.github.io/charts` repository.
 
-See
-[Armada](https://github.com/armadakv/armada-helm/blob/3dc1954d2a08c4a983c7cef0c2e853bfa5ef65aa/charts/regatta/values.yaml#L114),
-[Replication](https://github.com/armadakv/armada-helm/blob/3dc1954d2a08c4a983c7cef0c2e853bfa5ef65aa/charts/regatta/values.yaml#L197), and
-[Maintenance API](https://github.com/armadakv/armada-helm/blob/3dc1954d2a08c4a983c7cef0c2e853bfa5ef65aa/charts/regatta/values.yaml#L285)
-definitions in the Helm Chart or [`armada leader`](cli/armada.md#leader)
-and [`armada follower`](cli/armada.md#follower) commands for reference. The Helm repository still uses the legacy `regatta` chart name.
+The gRPC APIs use TLS. For each API the chart can generate a self-signed certificate at install time
+(`tls.mode: auto`, the default, not suitable for production), request one from cert-manager
+(`tls.mode: certificate` with an `issuerRef`), take a certificate and key from the values (`tls.mode: plaintext`),
+or use a secret you create (`tls.mode: none`). Follower clusters must trust the certificate of the leader's
+Replication API. See the [API](https://github.com/armadakv/charts/blob/9c97f260955a3608ee24c97db27840d254e60300/charts/armada/values.yaml#L134), [Replication](https://github.com/armadakv/charts/blob/9c97f260955a3608ee24c97db27840d254e60300/charts/armada/values.yaml#L210), and
+[Maintenance API](https://github.com/armadakv/charts/blob/9c97f260955a3608ee24c97db27840d254e60300/charts/armada/values.yaml#L282) settings of the chart, and the [`armada leader`](cli/armada.md#leader) and
+[`armada follower`](cli/armada.md#follower) commands for reference.
 
 ## Deploying Armada leader cluster
 
@@ -27,25 +29,29 @@ To deploy Armada leader cluster, let's specify the following values:
 mode: leader
 replicas: 3
 
-# Specify the tables.
-tables: testing-table1,testing-table2
-
 replication:
-  # Armada leader cluster's replication gRPC API for the follower clusters to connect to.
-  externalDomain: "leader.armada.example.com"
-  port: 8444
+  server:
+    # Serve the Replication gRPC API for the follower clusters to connect to.
+    enabled: true
+    externalDomain: "leader.armada.example.com"
+    port: 8444
+
+# Serve the Tables API, to create tables with arctl.
+tables:
+  enabled: true
 ```
 
 Then run the following commands in the core cluster where the Armada leader cluster should reside:
 
 ```bash
-helm repo add regatta https://armadakv.github.io/armada-helm
+helm repo add armada https://armadakv.github.io/charts
 helm repo update
-helm install armada-leader regatta/regatta -f values-leader.yaml
+helm install armada-leader armada/armada -f values-leader.yaml
 ```
 
 This will create an Armada leader cluster with 3 instances with Replication API for the follower clusters
-exposed on `leader.armada.example.com:8444`.
+exposed on `leader.armada.example.com:8444`. Create tables with
+[`arctl tables create`](tables.md#create-a-table); follower clusters replicate them automatically.
 
 ## Connecting follower cluster
 
@@ -66,27 +72,24 @@ replicas: 3
 replication:
   # Specify the address of the Armada leader cluster to asynchronously replicate data from.
   leaderAddress: "leader.armada.example.com:8444"
-
-maintenance:
-  server:
-    # Optionally, disable maintenance API for the follower cluster.
-    enabled: false
 ```
 
 Then run the following commands in all the edge clusters where the Armada follower clusters should reside:
 
 ```bash
-helm repo add regatta https://armadakv.github.io/armada-helm
+helm repo add armada https://armadakv.github.io/charts
 helm repo update
-helm install armada-follower regatta/regatta -f values-follower.yaml
+helm install armada-follower armada/armada -f values-follower.yaml
 ```
 
 This will create an Armada follower cluster with 3 instances asynchronously replicating data
 from the Armada leader cluster `leader.armada.example.com:8444`. Once the Armada follower cluster is up
 and running, it will immediately pull the data from the leader cluster without any manual intervention needed.
 
+The Maintenance API (backup and restore) is disabled by default; enable it with `maintenance.enabled: true`.
+
 > **Important:**
 Armada currently supports only static cluster members, therefore the number
 of members cannot be changed once the cluster is running. To change the number of members in a cluster
 when creating the cluster, see the
-[Helm Chart](https://github.com/armadakv/armada-helm/blob/3dc1954d2a08c4a983c7cef0c2e853bfa5ef65aa/charts/regatta/values.yaml#L21).
+[Helm Chart](https://github.com/armadakv/charts/blob/9c97f260955a3608ee24c97db27840d254e60300/charts/armada/values.yaml#L23).

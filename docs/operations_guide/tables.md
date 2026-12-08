@@ -153,5 +153,5 @@ replica has applied the returned revision before replying to the client. This pr
 
 Armada currently requires a static set of cluster members. The number of nodes in a cluster
 must be specified at cluster creation time and cannot be changed while the cluster is running.
-See the [Helm Chart](https://github.com/armadakv/armada-helm) for how to set the replica count
+See the [Helm Chart](https://github.com/armadakv/charts/blob/9c97f260955a3608ee24c97db27840d254e60300/charts/armada/values.yaml#L23) for how to set the replica count
 before deploying.

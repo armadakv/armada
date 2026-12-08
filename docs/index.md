@@ -80,7 +80,7 @@ supported out of the box. Additionally, Armada is distributed as a **distroless 
 ### ☸️ Kubernetes native
 
 Armada is designed to run on Kubernetes. Use the
-[official Armada Helm Chart](https://github.com/armadakv/armada-helm) to deploy and manage
+[official Armada Helm Chart](https://github.com/armadakv/charts) to deploy and manage
 both leader and follower clusters with a single `helm install`. Helm values control cluster
 mode, replication targets, TLS certificates, and more.
 
