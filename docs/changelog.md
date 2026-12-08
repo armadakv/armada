@@ -11,6 +11,51 @@ Release sections are generated from merged pull request titles when a release is
 [Contributing](contributing.md#release-notes). The same notes become the body of the GitHub release,
 where the maintainer adds the highlights and upgrade notes by hand.
 
+## v0.5.2 - 2026-12-08
+
+### About this release
+
+v0.5.2 gives every Armada metric the `armada_` prefix, extends `arq` with revision filters, richer transactions and `--to-key`, and adds an install script for the CLIs with checksums for every release.
+
+### Highlights
+- **All metrics use the `armada_` prefix.** Metrics were a mix of `regatta_*`, unprefixed `raftnode_*` and `transport_*`, and newer `armada_*` names. They are now `armada_applied_index`, `armada_table_storage_*`, `armada_replication_*`, `armada_memberlist_*`, `armada_raftnode_*` and `armada_transport_*`, next to the existing `armada_watch_*` and `armada_storage_*_disk_bytes`. The standard `go_*`, `process_*` and `grpc_*` families keep their names.
+- **`arq get` filters by revision.** `--min-mod-rev`, `--max-mod-rev`, `--min-create-rev` and `--max-create-rev` select live keys by their last modification or creation revision, also with `--stream`.
+- **`arq txn` covers more of the Txn API.** Comparisons add `create(KEY) OP REVISION` (`create(KEY) = 0` for insert-if-absent), `mod(KEY) OP REVISION` for compare-and-swap, `exists(KEY)`, and a range end on every comparison, e.g. `exists("jack", "john")`. Operations take options before the key: `put --prev-kv`, `get --keys-only`/`--count-only`, and `--prefix`, `--from-key` or `--to-key` on `get` and `delete`.
+- **`arq get --to-key` and `arq delete --to-key`** select every key smaller than the given key, a range that previously had no `arq` form because it needs a NUL key.
+- **Install script for the CLIs.** `curl -sSfL https://raw.githubusercontent.com/armadakv/armada/master/install.sh | sh` installs `arq` and `arctl` (or `armada`) from a release on Linux and macOS, verifying the download against the release's new `checksums.txt`. On other platforms, such as Windows under Git Bash, it falls back to `go install`.
+- **Documentation:** examples show `arq`, grpcurl, and the Go and Java clients side by side; the Helm instructions use the current `armada/armada` chart from `https://armadakv.github.io/charts` (the previous repository URL no longer works); and the Kubernetes guide describes the TLS setup replication across clusters needs.
+
+### Upgrade notes
+- **Update dashboards and alerting rules for the new metric names**: replace `regatta_` with `armada_`, and prefix `raftnode_` and `transport_` with `armada_`. Helm chart 0.5.2 ships its alerting rules with the new names. Nothing else changes for the server: rolling upgrades are safe, the protocol and server flags are unchanged, and clients are unaffected.
+- **`arq txn` input is backward compatible.** Existing `value(...)` comparisons and `get`/`put`/`delete` operations keep working; a key that starts with `--` needs a `--` before it, e.g. `put -- --key value`.
+- **Helm users on the old repository** should switch to `helm repo add armada https://armadakv.github.io/charts` and the `armada/armada` chart.
+
+### Breaking changes
+
+- use the armada_ prefix for all metrics ([#224](https://github.com/armadakv/armada/pull/224))
+  Prometheus metric names changed; update dashboards and alerting rules.
+
+### Features
+
+- add missing arq rev comparisons functionallity ([#218](https://github.com/armadakv/armada/pull/218))
+- **arq:** add --to-key and document read consistency ([#220](https://github.com/armadakv/armada/pull/220))
+- add an install script for the CLIs and release checksums ([#222](https://github.com/armadakv/armada/pull/222))
+
+### Documentation
+
+- add support for doc tabs and improve example docs ([#219](https://github.com/armadakv/armada/pull/219))
+- **arq:** scope linearizable reads to the connected cluster ([#221](https://github.com/armadakv/armada/pull/221))
+- fix stale Helm, client, and image references ([#223](https://github.com/armadakv/armada/pull/223))
+
+<details markdown="1">
+<summary>Other commits (1)</summary>
+
+Commits that are part of a merged PR but not named by its title, for example commits of stacked PRs.
+
+- support ---prefixed keys in transaction operations ([ea2c8b5](https://github.com/armadakv/armada/commit/ea2c8b5a2c3d5dbe4372b24ca80f0f0c1a923f64))
+
+</details>
+
 ## v0.5.1 - 2026-12-04
 
 ### About this release
