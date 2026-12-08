@@ -130,8 +130,17 @@ changes it. Both revision targets use source leader revisions on followers.
 
 For example, replace a value only if it has not changed since revision `42`:
 
-```bash
-grpcurl -insecure "-d={
+<!-- tabs -->
+```bash title="arq"
+arq -t armada-test txn <<'EOF'
+cmp
+mod("key_1") = 42
+then
+put key_1 updated
+EOF
+```
+```bash title="grpcurl"
+grpcurl -plaintext "-d={
     \"table\": \"$(echo -n "armada-test" | base64)\",
     \"compare\": [{
       \"key\": \"$(echo -n "key_1" | base64)\",
@@ -145,8 +154,21 @@ grpcurl -insecure "-d={
         \"value\": \"$(echo -n "updated" | base64)\"
       }
     }]
-}" localhost:8443 regatta.v1.KV/Txn
+}" 127.0.0.1:8443 regatta.v1.KV/Txn
 ```
+```go title="Go"
+resp, err := table.Txn(ctx).
+    If(client.Compare(client.ModRevision("key_1"), "=", 42)).
+    Then(client.OpPut("key_1", "updated")).
+    Commit()
+```
+```java title="Java"
+TxnResponse resp = kv.txn(table)
+        .If(new Cmp(fromUtf8String("key_1"), Cmp.Op.EQUAL, CmpTarget.modRevision(42)))
+        .Then(Op.put(fromUtf8String("key_1"), fromUtf8String("updated"), PutOption.DEFAULT))
+        .commit();
+```
+<!-- /tabs -->
 
 Armada retains its existing key-only existence predicates below. The revision
 comparison semantics match etcd, but Armada's protobuf numeric tags are not
@@ -169,6 +191,8 @@ in the provided range. Also, `key` and `range_end` form a right-open interval `[
 ## Examples
 
 Transactions are executed via the `regatta.v1.KV/Txn` remote procedure call.
+The examples show every transaction with [`arq txn`](../operations_guide/cli/arq.md), which reads it from a
+text description, as the gRPC request with grpcurl, and with the Go and Java clients.
 
 ### Transaction With No Predicates
 
@@ -177,8 +201,19 @@ and list them back. We could achieve this by defining multiple `PUT` operations,
 one for each record, and a `RANGE` operation, listing the inserted records,
 all in the `success` branch.
 
-```bash
-grpcurl -insecure "-d={
+<!-- tabs -->
+```bash title="arq"
+arq -t armada-test txn <<'EOF'
+cmp
+then
+put brba:walter white
+put brba:jessie pinkman
+put brba:hank schrader
+get --count-only brba: brbb:
+EOF
+```
+```bash title="grpcurl"
+grpcurl -plaintext "-d={
     \"table\": \"$(echo -n "armada-test" | base64)\",
     \"success\": [{
       \"request_put\": {
@@ -202,8 +237,34 @@ grpcurl -insecure "-d={
         \"count_only\": \"true\"
       }
     }]
-}" localhost:8443 regatta.v1.KV/Txn
+}" 127.0.0.1:8443 regatta.v1.KV/Txn
 ```
+```go title="Go"
+resp, err := table.Txn(ctx).
+    Then(
+        client.OpPut("brba:walter", "white"),
+        client.OpPut("brba:jessie", "pinkman"),
+        client.OpPut("brba:hank", "schrader"),
+        client.OpGet("brba:", client.WithRange("brbb:"), client.WithCountOnly()),
+    ).
+    Commit()
+if err != nil {
+    return err
+}
+fmt.Println(resp.Responses[3].Get().Count)
+```
+```java title="Java"
+TxnResponse resp = kv.txn(table)
+        .Then(
+                Op.put(fromUtf8String("brba:walter"), fromUtf8String("white"), PutOption.DEFAULT),
+                Op.put(fromUtf8String("brba:jessie"), fromUtf8String("pinkman"), PutOption.DEFAULT),
+                Op.put(fromUtf8String("brba:hank"), fromUtf8String("schrader"), PutOption.DEFAULT),
+                Op.get(fromUtf8String("brba:"), GetOption.builder()
+                        .withRange(fromUtf8String("brbb:")).withCountOnly(true).build()))
+        .commit();
+System.out.println(resp.responses().get(3).getResponseRange().getCount());
+```
+<!-- /tabs -->
 
 This would be the expected response:
 
@@ -252,8 +313,19 @@ key-value of the newly upserted record, as stated in `success[0].request_put.pre
 Mind the upper case `EQUAL` and `VALUE` special values for `compare[0].result` and
 `compare[0].target`, respectively. The two records are then listed.
 
-```bash
-grpcurl -insecure "-d={
+<!-- tabs -->
+```bash title="arq"
+arq -t armada-test txn <<'EOF'
+cmp
+value("john") = "doe"
+then
+put --prev-kv jane doe
+get jane
+get john
+EOF
+```
+```bash title="grpcurl"
+grpcurl -plaintext "-d={
     \"table\": \"$(echo -n "armada-test" | base64)\",
     \"compare\": [{
       \"result\": \"EQUAL\",
@@ -276,8 +348,33 @@ grpcurl -insecure "-d={
         \"key\": \"$(echo -n "john" | base64)\"
       }
     }]
-}" localhost:8443 regatta.v1.KV/Txn
+}" 127.0.0.1:8443 regatta.v1.KV/Txn
 ```
+```go title="Go"
+resp, err := table.Txn(ctx).
+    If(client.Compare(client.Value("john"), "=", "doe")).
+    Then(
+        client.OpPut("jane", "doe", client.WithPrevKV()),
+        client.OpGet("jane"),
+        client.OpGet("john"),
+    ).
+    Commit()
+if err != nil {
+    return err
+}
+fmt.Println(resp.Succeeded)
+```
+```java title="Java"
+TxnResponse resp = kv.txn(table)
+        .If(new Cmp(fromUtf8String("john"), Cmp.Op.EQUAL, CmpTarget.value(fromUtf8String("doe"))))
+        .Then(
+                Op.put(fromUtf8String("jane"), fromUtf8String("doe"), PutOption.builder().withPrevKV().build()),
+                Op.get(fromUtf8String("jane"), GetOption.DEFAULT),
+                Op.get(fromUtf8String("john"), GetOption.DEFAULT))
+        .commit();
+System.out.println(resp.succeeded());
+```
+<!-- /tabs -->
 
 This would be one of the possible responses if the record `john:doe` existed when the transaction was issued:
 
@@ -342,8 +439,21 @@ which will execute when any of the predicates in `compare` evaluate
 to false. Let's extend the previous example by inserting a different
 record if the record `john:doe` is not found.
 
-```bash
-grpcurl -insecure "-d={
+<!-- tabs -->
+```bash title="arq"
+arq -t armada-test txn <<'EOF'
+cmp
+value("john") = "doe"
+then
+put --prev-kv jane doe
+get jane
+get john
+else
+put foo bar
+EOF
+```
+```bash title="grpcurl"
+grpcurl -plaintext "-d={
     \"table\": \"$(echo -n "armada-test" | base64)\",
     \"compare\": [{
       \"result\": \"EQUAL\",
@@ -372,8 +482,30 @@ grpcurl -insecure "-d={
         \"value\": \"$(echo -n "bar" | base64)\"
       }
     }]
-}" localhost:8443 regatta.v1.KV/Txn
+}" 127.0.0.1:8443 regatta.v1.KV/Txn
 ```
+```go title="Go"
+resp, err := table.Txn(ctx).
+    If(client.Compare(client.Value("john"), "=", "doe")).
+    Then(
+        client.OpPut("jane", "doe", client.WithPrevKV()),
+        client.OpGet("jane"),
+        client.OpGet("john"),
+    ).
+    Else(client.OpPut("foo", "bar")).
+    Commit()
+```
+```java title="Java"
+TxnResponse resp = kv.txn(table)
+        .If(new Cmp(fromUtf8String("john"), Cmp.Op.EQUAL, CmpTarget.value(fromUtf8String("doe"))))
+        .Then(
+                Op.put(fromUtf8String("jane"), fromUtf8String("doe"), PutOption.builder().withPrevKV().build()),
+                Op.get(fromUtf8String("jane"), GetOption.DEFAULT),
+                Op.get(fromUtf8String("john"), GetOption.DEFAULT))
+        .Else(Op.put(fromUtf8String("foo"), fromUtf8String("bar"), PutOption.DEFAULT))
+        .commit();
+```
+<!-- /tabs -->
 
 Before executing this transaction, delete the `john:doe`
 record in the database to enforce execution of the `failure` branch.
@@ -403,8 +535,17 @@ This would then be the expected response:
 The following predicate evaluates to true if a key-value pair with the key
 `john` exists. If so, the success operations are then executed.
 
-```bash
-grpcurl -insecure "-d={
+<!-- tabs -->
+```bash title="arq"
+arq -t armada-test txn <<'EOF'
+cmp
+exists("john")
+then
+put jane doe
+EOF
+```
+```bash title="grpcurl"
+grpcurl -plaintext "-d={
     \"table\": \"$(echo -n "armada-test" | base64)\",
     \"compare\": [{
       \"key\": \"$(echo -n "john" | base64)\"
@@ -415,8 +556,22 @@ grpcurl -insecure "-d={
         \"value\": \"$(echo -n "doe" | base64)\"
       }
     }]
-}" localhost:8443 regatta.v1.KV/Txn
+}" 127.0.0.1:8443 regatta.v1.KV/Txn
 ```
+```go title="Go"
+// A value comparison without a value tests that the key exists.
+resp, err := table.Txn(ctx).
+    If(client.Value("john")).
+    Then(client.OpPut("jane", "doe")).
+    Commit()
+```
+```java title="Java"
+TxnResponse resp = kv.txn(table)
+        .If(Cmp.exists(fromUtf8String("john")))
+        .Then(Op.put(fromUtf8String("jane"), fromUtf8String("doe"), PutOption.DEFAULT))
+        .commit();
+```
+<!-- /tabs -->
 
 Suppose a key-value pair with the key `john` exists,
 this would be the expected response:
@@ -462,8 +617,17 @@ we supply `jack` and `john` as the `key` and `range_end` in
 the predicate. If such pair exists, a count of such key-value
 pairs is retrieved.
 
-```bash
-grpcurl -insecure "-d={
+<!-- tabs -->
+```bash title="arq"
+arq -t armada-test txn <<'EOF'
+cmp
+exists("jack", "john")
+then
+get --count-only jack john
+EOF
+```
+```bash title="grpcurl"
+grpcurl -plaintext "-d={
     \"table\": \"$(echo -n "armada-test" | base64)\",
     \"compare\": [{
       \"key\": \"$(echo -n "jack" | base64)\",
@@ -476,8 +640,22 @@ grpcurl -insecure "-d={
         \"count_only\": "true"
       }
     }]
-}" localhost:8443 regatta.v1.KV/Txn
+}" 127.0.0.1:8443 regatta.v1.KV/Txn
 ```
+```go title="Go"
+resp, err := table.Txn(ctx).
+    If(client.Value("jack").WithRange("john")).
+    Then(client.OpGet("jack", client.WithRange("john"), client.WithCountOnly())).
+    Commit()
+```
+```java title="Java"
+TxnResponse resp = kv.txn(table)
+        .If(Cmp.exists(fromUtf8String("jack"), fromUtf8String("john")))
+        .Then(Op.get(fromUtf8String("jack"), GetOption.builder()
+                .withRange(fromUtf8String("john")).withCountOnly(true).build()))
+        .commit();
+```
+<!-- /tabs -->
 
 Suppose records with the keys `alex`, `jack`, `jim`, `john`, and `pete` exist.
 This would be the expected response:

@@ -14,13 +14,29 @@ Put API serves for inserting and modifying records in Armada.
 
 To insert a record into a table, a `key`, a `value`, and a `table` fields must be set.
 
-```bash
-grpcurl -insecure "-d={
-        \"table\": \"$(echo -n "armada-test" | base64)\",
-        \"key\": \"$(echo -n "key_1" | base64)\",
-        \"value\": \"$(echo -n "value" | base64)\"
-    }" 127.0.0.1:8443 regatta.v1.KV/Put
+<!-- tabs -->
+```bash title="arq"
+arq -t armada-test put key_1 value
 ```
+```bash title="grpcurl"
+grpcurl -plaintext "-d={
+    \"table\": \"$(echo -n "armada-test" | base64)\",
+    \"key\": \"$(echo -n "key_1" | base64)\",
+    \"value\": \"$(echo -n "value" | base64)\"}" \
+    127.0.0.1:8443 regatta.v1.KV/Put
+```
+```go title="Go"
+resp, err := table.Put(ctx, "key_1", "value")
+if err != nil {
+    return err
+}
+fmt.Println(resp.Header.Revision)
+```
+```java title="Java"
+PutResponse resp = kv.put(table, fromUtf8String("key_1"), fromUtf8String("value"));
+System.out.println(resp.header().getRevision());
+```
+<!-- /tabs -->
 
 Expected response:
 
@@ -39,14 +55,35 @@ Expected response:
 Additionally, the field `prev_kv` set to `true` can be supplied. Armada then responds with
 the previous key-value pair upserted with the request, if any exists.
 
-```bash
-grpcurl -insecure "-d={
-        \"table\": \"$(echo -n "armada-test" | base64)\",
-        \"key\": \"$(echo -n "key_1" | base64)\",
-        \"value\": \"$(echo -n "value" | base64)\",
-        \"prev_kv\": true
-    }" 127.0.0.1:8443 regatta.v1.KV/Put
+<!-- tabs -->
+```bash title="arq"
+arq -t armada-test put --prev-kv key_1 value
 ```
+```bash title="grpcurl"
+grpcurl -plaintext "-d={
+    \"table\": \"$(echo -n "armada-test" | base64)\",
+    \"key\": \"$(echo -n "key_1" | base64)\",
+    \"value\": \"$(echo -n "value" | base64)\",
+    \"prev_kv\": true}" \
+    127.0.0.1:8443 regatta.v1.KV/Put
+```
+```go title="Go"
+resp, err := table.Put(ctx, "key_1", "value", client.WithPrevKV())
+if err != nil {
+    return err
+}
+if resp.PrevKv != nil {
+    fmt.Printf("previous value: %s\n", resp.PrevKv.Value)
+}
+```
+```java title="Java"
+PutResponse resp = kv.put(table, fromUtf8String("key_1"), fromUtf8String("value"),
+        PutOption.builder().withPrevKV().build());
+if (resp.prev() != null) {
+    System.out.println("previous value: " + resp.prev().value());
+}
+```
+<!-- /tabs -->
 
 Expected response if the record with key `key_1` previously existed
 and `prev_kv` was set to true:
