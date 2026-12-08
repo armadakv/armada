@@ -12,10 +12,10 @@ order: 1
 
 This guide covers everything needed to deploy, configure, and operate an Armada cluster.
 When deploying to Kubernetes, we highly encourage you to use the
-official [Armada Helm Chart](https://github.com/armadakv/armada-helm).
+official [Armada Helm Chart](https://github.com/armadakv/charts), see
+[Deploying to Kubernetes](deploying_to_kubernetes.md).
 For more information regarding Armada configuration, consult the
-[CLI](cli) documentation and [Armada Helm Chart](https://github.com/armadakv/armada-helm).
-The Helm repository still publishes the chart under the legacy `regatta` name.
+[CLI](cli/index.md) documentation and the [Armada Helm Chart](https://github.com/armadakv/charts).
 
 ## Contents
 

@@ -7,7 +7,7 @@ order: 3
 
 # Backups
 
-Armada supports creating backups and restoring from them through the [Maintenance gRPC API](../api.md#maintenance-proto)
+Armada supports creating backups and restoring from them through the [Maintenance gRPC API](../api.md#maintenanceproto)
 and the [`arctl`](cli/arctl.md) `backup` and `restore` commands.
 
 
@@ -16,13 +16,13 @@ Backing up and restoring can be done only in a leader cluster.
 
 To interact with Armada's Maintenance API, use the `arctl` binary, which can be
 downloaded from the [Releases GitHub page](https://github.com/armadakv/armada/releases)
-or use the [Docker Image](https://github.com/armadakv/armada/pkgs/container/regatta).
+or use the [Docker Image](https://github.com/armadakv/armada/pkgs/container/armada).
 
 ## Create backup
 
 To create backups, Maintenance API must be enabled during Armada startup.
-See the [Helm Chart](https://github.com/armadakv/armada-helm/blob/master/charts/regatta/values.yaml)
-or the [CLI documentation](cli/armada.md#leader) for reference. The chart path still uses the legacy `regatta` name.
+With the Helm chart, set `maintenance.enabled: true` (see the [Maintenance API settings](https://github.com/armadakv/charts/blob/9c97f260955a3608ee24c97db27840d254e60300/charts/armada/values.yaml#L282));
+otherwise see the [CLI documentation](cli/armada.md#leader) for reference.
 
 Additionally, a *token* must be provided during Armada startup which
 is then provided to the `arctl backup` command:
@@ -41,8 +41,9 @@ from Armada leader cluster running on `127.0.0.1:8443`.
 
 ### Periodically backing up to S3 Bucket
 
-Armada Helm Chart also offers a [CronJob](https://github.com/armadakv/armada-helm/blob/master/charts/regatta/values.yaml#L322)
-to periodically create backup and push it to an S3 Bucket.
+The [`armada-backup` Helm chart](https://github.com/armadakv/charts/tree/master/charts/armada-backup) runs a CronJob
+that periodically creates a backup and pushes it to an S3 bucket. It is published in the same
+`https://armadakv.github.io/charts` repository as `armada/armada-backup`.
 
 ### Shared-Store Snapshot Exporter
 
@@ -76,4 +77,4 @@ running on `127.0.0.1:8443`.
 ## Resetting a follower cluster
 
 Data in the follower cluster can also be wiped completely, forcing the follower to reload all the data directly from
-the leader. See the [Reset method in the Maintenance gRPC API documentation](../api.md#maintenance) for more information.
+the leader. See the [Reset method in the Maintenance gRPC API documentation](../api.md#service-maintenance) for more information.

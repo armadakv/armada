@@ -38,7 +38,7 @@ The gRPC service names still use the legacy `regatta` naming; metric names befor
 ## Alerts
 
 Prometheus alerting rules can be found in the
-[Helm Chart](https://github.com/armadakv/armada-helm/blob/3dc1954d2a08c4a983c7cef0c2e853bfa5ef65aa/charts/regatta/values.yaml#L467).
+[Helm Chart](https://github.com/armadakv/charts/blob/9c97f260955a3608ee24c97db27840d254e60300/charts/armada/values.yaml#L447) (`prometheusRules`).
 
 ## Debugging
 

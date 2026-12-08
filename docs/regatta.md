@@ -43,8 +43,9 @@ Armada retains many `regatta`-prefixed identifiers as a historical artifact of i
 
 * **gRPC service names** — `regatta.v1.KV`, `regatta.v1.Tables`, `regatta.v1.Cluster`, etc.
 * **Prometheus metric prefixes** — `regatta_*` until v0.5.2; metrics now use the `armada_` prefix
-* **Helm chart name** — published as `regatta/regatta` (the chart will be renamed in a future release)
-* **Docker image path** — still published under the `regatta` org on GHCR
+* **Kubernetes and container names** — earlier releases published the Helm chart as `regatta/regatta` and the
+  image under the `regatta` organization; both now use the `armada` name: the `armada/armada` chart from
+  `https://armadakv.github.io/charts` and the `ghcr.io/armadakv/armada` image.
 
-These identifiers are intentionally preserved to maintain wire compatibility with Regatta clients
-and tooling. They will be gradually updated in future releases as breaking changes are scheduled.
+The gRPC service names are intentionally preserved to maintain wire compatibility with Regatta clients
+and tooling.

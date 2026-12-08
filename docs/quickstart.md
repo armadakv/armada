@@ -33,12 +33,12 @@ This command will start an Armada leader cluster with a single instance locally.
 
 ### Download released binary
 
-You can also download binary from the [Releases GitHub Page](https://github.com/armadakv/armada/releases).
-After downloading the binary for the given platform, unzip the archive and run the following command:
+You can also install the released binaries with the install script, which installs `armada`, `arctl`, and `arq`
+to `/usr/local/bin` (see [Installation](operations_guide/cli/index.md#installation) for options):
 
 ```bash
-tar -xf armada-darwin-amd64.tar
-./armada leader \
+curl -sSfL https://raw.githubusercontent.com/armadakv/armada/master/install.sh | sh -s -- armada arctl arq
+armada leader \
     --dev-mode \
     --raft.address=127.0.0.1:5012 \
     --raft.initial-members='127.0.0.1:5012'
@@ -59,7 +59,7 @@ grpcurl -plaintext -d "{\"name\": \"armada-test\"}" 127.0.0.1:8443 regatta.v1.Ta
 
 Official Armada images are present in
 the GitHub Container Registry package at
-[`armadakv/armada`](https://github.com/armadakv/armada/pkgs/container/regatta). The package path still uses the original `regatta` name.
+[`armadakv/armada`](https://github.com/armadakv/armada/pkgs/container/armada).
 Just execute `docker run` with the following arguments:
 
 ```bash
@@ -86,14 +86,12 @@ grpcurl -plaintext -d "{\"name\": \"armada-test\"}" 127.0.0.1:8443 regatta.v1.Ta
 
 ## Deploy to Kubernetes from Helm Chart
 
-To easily deploy Armada to Kubernetes, the official [Armada Helm Chart](https://github.com/armadakv/armada-helm) can be used.
-The Helm repository and chart name still use the original `regatta` naming (this will be updated in a future release).
+To easily deploy Armada to Kubernetes, the official [Armada Helm Chart](https://github.com/armadakv/charts) can be used.
 
 ```bash
-# The repo is added as "regatta" — this is the legacy chart name, not a separate product
-helm repo add regatta https://armadakv.github.io/armada-helm
+helm repo add armada https://armadakv.github.io/charts
 helm repo update
-helm install armada regatta/regatta
+helm install armada armada/armada
 ```
 
 This will deploy Armada leader cluster with one replica. See page
