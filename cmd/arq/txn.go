@@ -351,6 +351,9 @@ func operationOptions(words []string, allowed ...string) (map[string]bool, []str
 	options := map[string]bool{}
 	i := 0
 	for ; i < len(words) && strings.HasPrefix(words[i], "--"); i++ {
+		if words[i] == "--" {
+			return options, words[i+1:], nil
+		}
 		name := strings.TrimPrefix(words[i], "--")
 		if !slices.Contains(allowed, name) {
 			return nil, nil, fmt.Errorf("unsupported option %q", words[i])
