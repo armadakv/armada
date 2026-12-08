@@ -17,6 +17,31 @@ Armada ships three CLIs:
 * [`arctl`](arctl.md) — the control-plane and maintenance CLI used for backup, restore, and table administration.
 * [`arq`](arq.md) — the data-plane CLI used to query and modify key-value data.
 
+## Installation
+
+Install `arq` and `arctl` from the latest release with the install script. It downloads prebuilt binaries for
+Linux and macOS on amd64 and arm64, verifies the download against the release's `checksums.txt`, and installs to
+`/usr/local/bin` (using `sudo` if that directory is not writable):
+
+```bash
+curl -sSfL https://raw.githubusercontent.com/armadakv/armada/master/install.sh | sh
+```
+
+Pass options after `sh -s --`: `-b` sets the install directory, `-v` a release tag, `-s` builds from source, and
+naming tools installs only those (`arq`, `arctl`, or `armada` for the server):
+
+```bash
+curl -sSfL https://raw.githubusercontent.com/armadakv/armada/master/install.sh | sh -s -- -b ~/.local/bin -v v0.5.1 arq
+```
+
+On platforms without prebuilt binaries, such as Windows (run the script in Git Bash, MSYS2, or Cygwin) or other
+architectures, the script warns and builds the tools with `go install` instead, which needs Go on the `PATH`. You
+can also run it yourself, e.g. `go install github.com/armadakv/armada/cmd/arq@latest`.
+
+To install by hand, download `armada-<os>-<arch>.tar.gz` from the
+[releases page](https://github.com/armadakv/armada/releases) and extract it; it contains `armada`, `arctl`, and
+`arq`. The linux/amd64 binaries need glibc (on Alpine, install `gcompat`).
+
 ## `armada` Commands
 
 | Command | Description |

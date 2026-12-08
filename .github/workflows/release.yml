@@ -106,6 +106,10 @@ jobs:
         path: binaries
         pattern: binary-*
         merge-multiple: true
+    - name: Compute checksums
+      # install.sh verifies downloads against this file.
+      working-directory: binaries
+      run: sha256sum *.tar.gz > checksums.txt && cat checksums.txt
     # A draft, so that the highlights and upgrade notes can be added before publishing. Publishing triggers the docs rebuild.
     - name: Create draft release
       uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
@@ -113,7 +117,9 @@ jobs:
         draft: true
         prerelease: ${{ contains(github.ref_name, '-') }}
         body_path: RELEASE_NOTES.md
-        files: binaries/*.tar.gz
+        files: |
+          binaries/*.tar.gz
+          binaries/checksums.txt
         fail_on_unmatched_files: true
 
   changelog-pr:
