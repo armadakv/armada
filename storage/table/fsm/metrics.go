@@ -11,19 +11,19 @@ import (
 )
 
 const (
-	appliedIndexMetricName         = "regatta_applied_index"
-	tableCacheHitsMetricName       = "regatta_table_storage_cache_hits"
-	tableCacheMissesMetricName     = "regatta_table_storage_cache_misses"
-	tableCacheSizeMetricName       = "regatta_table_storage_cache_size_bytes"
-	tableCacheItemsCountMetricName = "regatta_table_storage_cache_items"
-	filterHitsMetricName           = "regatta_table_storage_filter_hits"
-	filterMissesMetricName         = "regatta_table_storage_filter_misses"
-	diskUsageMetricName            = "regatta_table_storage_disk_usage_bytes"
-	readAmpMetricName              = "regatta_table_storage_read_amp"
-	writeAmpMetricName             = "regatta_table_storage_total_write_amp"
-	bytesInMetricName              = "regatta_table_storage_total_bytes_in"
-	compactionMetricName           = "regatta_table_storage_compaction"
-	compactionDebtMetricName       = "regatta_table_storage_compaction_debt_bytes"
+	appliedIndexMetricName         = "armada_applied_index"
+	tableCacheHitsMetricName       = "armada_table_storage_cache_hits"
+	tableCacheMissesMetricName     = "armada_table_storage_cache_misses"
+	tableCacheSizeMetricName       = "armada_table_storage_cache_size_bytes"
+	tableCacheItemsCountMetricName = "armada_table_storage_cache_items"
+	filterHitsMetricName           = "armada_table_storage_filter_hits"
+	filterMissesMetricName         = "armada_table_storage_filter_misses"
+	diskUsageMetricName            = "armada_table_storage_disk_usage_bytes"
+	readAmpMetricName              = "armada_table_storage_read_amp"
+	writeAmpMetricName             = "armada_table_storage_total_write_amp"
+	bytesInMetricName              = "armada_table_storage_total_bytes_in"
+	compactionMetricName           = "armada_table_storage_compaction"
+	compactionDebtMetricName       = "armada_table_storage_compaction_debt_bytes"
 )
 
 type metrics struct {
@@ -49,7 +49,7 @@ func newMetrics(tableName string, clusterID uint64) *metrics {
 		appliedIndex: prometheus.NewGauge(
 			prometheus.GaugeOpts{
 				Name: appliedIndexMetricName,
-				Help: "Regatta table applied index",
+				Help: "Armada table applied index",
 				ConstLabels: map[string]string{
 					"table":    tableName,
 					"shard_id": fmt.Sprintf("%d", clusterID),
@@ -59,7 +59,7 @@ func newMetrics(tableName string, clusterID uint64) *metrics {
 		cacheHits: prometheus.NewGaugeVec(
 			prometheus.GaugeOpts{
 				Name: tableCacheHitsMetricName,
-				Help: "Regatta table storage block/table cache hits",
+				Help: "Armada table storage block/table cache hits",
 				ConstLabels: map[string]string{
 					"table":    tableName,
 					"shard_id": fmt.Sprintf("%d", clusterID),
@@ -69,7 +69,7 @@ func newMetrics(tableName string, clusterID uint64) *metrics {
 		cacheMisses: prometheus.NewGaugeVec(
 			prometheus.GaugeOpts{
 				Name: tableCacheMissesMetricName,
-				Help: "Regatta table storage block/table cache misses",
+				Help: "Armada table storage block/table cache misses",
 				ConstLabels: map[string]string{
 					"table":    tableName,
 					"shard_id": fmt.Sprintf("%d", clusterID),
@@ -79,7 +79,7 @@ func newMetrics(tableName string, clusterID uint64) *metrics {
 		cacheSize: prometheus.NewGaugeVec(
 			prometheus.GaugeOpts{
 				Name: tableCacheSizeMetricName,
-				Help: "Regatta table storage block/table cache size in bytes",
+				Help: "Armada table storage block/table cache size in bytes",
 				ConstLabels: map[string]string{
 					"table":    tableName,
 					"shard_id": fmt.Sprintf("%d", clusterID),
@@ -89,7 +89,7 @@ func newMetrics(tableName string, clusterID uint64) *metrics {
 		cacheCount: prometheus.NewGaugeVec(
 			prometheus.GaugeOpts{
 				Name: tableCacheItemsCountMetricName,
-				Help: "Regatta table storage block/table cache items count",
+				Help: "Armada table storage block/table cache items count",
 				ConstLabels: map[string]string{
 					"table":    tableName,
 					"shard_id": fmt.Sprintf("%d", clusterID),
@@ -99,7 +99,7 @@ func newMetrics(tableName string, clusterID uint64) *metrics {
 		filterHits: prometheus.NewGauge(
 			prometheus.GaugeOpts{
 				Name: filterHitsMetricName,
-				Help: "Regatta table storage bloom filter hits",
+				Help: "Armada table storage bloom filter hits",
 				ConstLabels: map[string]string{
 					"table":    tableName,
 					"shard_id": fmt.Sprintf("%d", clusterID),
@@ -109,7 +109,7 @@ func newMetrics(tableName string, clusterID uint64) *metrics {
 		filterMisses: prometheus.NewGauge(
 			prometheus.GaugeOpts{
 				Name: filterMissesMetricName,
-				Help: "Regatta table storage bloom filter misses",
+				Help: "Armada table storage bloom filter misses",
 				ConstLabels: map[string]string{
 					"table":    tableName,
 					"shard_id": fmt.Sprintf("%d", clusterID),
@@ -119,7 +119,7 @@ func newMetrics(tableName string, clusterID uint64) *metrics {
 		diskSpaceUsageBytes: prometheus.NewGauge(
 			prometheus.GaugeOpts{
 				Name: diskUsageMetricName,
-				Help: "Regatta table storage estimated disk usage, including temp files and WAL",
+				Help: "Armada table storage estimated disk usage, including temp files and WAL",
 				ConstLabels: map[string]string{
 					"table":    tableName,
 					"shard_id": fmt.Sprintf("%d", clusterID),
@@ -129,7 +129,7 @@ func newMetrics(tableName string, clusterID uint64) *metrics {
 		readAmplification: prometheus.NewGauge(
 			prometheus.GaugeOpts{
 				Name: readAmpMetricName,
-				Help: "Regatta table storage read amplification",
+				Help: "Armada table storage read amplification",
 				ConstLabels: map[string]string{
 					"table":    tableName,
 					"shard_id": fmt.Sprintf("%d", clusterID),
@@ -139,7 +139,7 @@ func newMetrics(tableName string, clusterID uint64) *metrics {
 		totalWriteAmplification: prometheus.NewGauge(
 			prometheus.GaugeOpts{
 				Name: writeAmpMetricName,
-				Help: "Regatta table storage total write amplification",
+				Help: "Armada table storage total write amplification",
 				ConstLabels: map[string]string{
 					"table":    tableName,
 					"shard_id": fmt.Sprintf("%d", clusterID),
@@ -149,7 +149,7 @@ func newMetrics(tableName string, clusterID uint64) *metrics {
 		totalBytesIn: prometheus.NewGauge(
 			prometheus.GaugeOpts{
 				Name: bytesInMetricName,
-				Help: "Regatta table storage total bytes in",
+				Help: "Armada table storage total bytes in",
 				ConstLabels: map[string]string{
 					"table":    tableName,
 					"shard_id": fmt.Sprintf("%d", clusterID),
@@ -159,7 +159,7 @@ func newMetrics(tableName string, clusterID uint64) *metrics {
 		compactCount: prometheus.NewGaugeVec(
 			prometheus.GaugeOpts{
 				Name: compactionMetricName,
-				Help: "Regatta table storage compaction count by kind",
+				Help: "Armada table storage compaction count by kind",
 				ConstLabels: map[string]string{
 					"table":    tableName,
 					"shard_id": fmt.Sprintf("%d", clusterID),
@@ -169,7 +169,7 @@ func newMetrics(tableName string, clusterID uint64) *metrics {
 		compactDebt: prometheus.NewGauge(
 			prometheus.GaugeOpts{
 				Name: compactionDebtMetricName,
-				Help: "Regatta table storage compaction debt in bytes",
+				Help: "Armada table storage compaction debt in bytes",
 				ConstLabels: map[string]string{
 					"table":    tableName,
 					"shard_id": fmt.Sprintf("%d", clusterID),
