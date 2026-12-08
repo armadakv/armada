@@ -33,22 +33,43 @@ and the server sends the events of every watcher on the stream. Responses carry 
 
 ## Watch a key
 
-```bash
-grpcurl -insecure -d @ 127.0.0.1:8443 regatta.v1.Watch/Watch <<EOF
+<!-- tabs -->
+```bash title="arq"
+arq -t armada-test watch key_1
+```
+```bash title="grpcurl"
+grpcurl -plaintext -d @ 127.0.0.1:8443 regatta.v1.Watch/Watch <<EOF
 {"create_request": {
     "table": "$(echo -n "armada-test" | base64)",
     "key": "$(echo -n "key_1" | base64)"}}
 EOF
 ```
+```go title="Go"
+for resp, err := range table.Watch(ctx, "key_1") {
+    if err != nil {
+        return err
+    }
+    for _, ev := range resp.Events {
+        fmt.Printf("%s %s = %s (revision %d)\n", ev.Type, ev.Kv.Key, ev.Kv.Value, ev.Kv.ModRevision)
+    }
+}
+```
+```java title="Java"
+try (var watcher = client.getWatchClient().watch(table, fromUtf8String("key_1"))) {
+    while (watcher.hasNext()) {
+        for (WatchEvent event : watcher.next().events()) {
+            System.out.println(event.type() + " " + event.kv().key() + " = " + event.kv().value()
+                    + " (revision " + event.kv().modRevision() + ")");
+        }
+    }
+}
+```
+<!-- /tabs -->
 
 The first response has `created` set and carries the `watch_id`. Further responses carry
-events until the stream is closed or the watcher is canceled.
-
-With the `arq` CLI:
-
-```bash
-arq --table armada-test watch key_1
-```
+events until the stream is closed or the watcher is canceled. The Go client yields only the
+responses with events (and progress notifications); the Java watcher blocks in `hasNext()` until
+the next response arrives, and `close()` cancels the watch.
 
 ## Watch a range or prefix
 
@@ -56,28 +77,75 @@ arq --table armada-test watch key_1
 interval `[key, range_end)`, `range_end = key + 1` for a prefix, and `range_end` set to `\0`
 for every key greater than or equal to `key`.
 
-```bash
-arq --table armada-test watch --prefix 1626783802
-arq --table armada-test watch --all
+<!-- tabs -->
+```bash title="arq"
+arq -t armada-test watch --prefix 1626783802
+arq -t armada-test watch --all
 ```
+```bash title="grpcurl"
+grpcurl -plaintext -d @ 127.0.0.1:8443 regatta.v1.Watch/Watch <<EOF
+{"create_request": {
+    "table": "$(echo -n "armada-test" | base64)",
+    "key": "$(echo -n "1626783802" | base64)",
+    "range_end": "$(echo -n "1626783803" | base64)"}}
+EOF
+```
+```go title="Go"
+// Consume these like the watch on a single key above.
+prefix := table.Watch(ctx, "1626783802", client.WithPrefix())
+
+// Every key in the table.
+all := table.Watch(ctx, "", client.WithFromKey())
+```
+```java title="Java"
+// Consume these like the watcher on a single key above, and close them when done.
+var watch = client.getWatchClient();
+var prefix = watch.watch(table, fromUtf8String("1626783802"), WatchOption.builder().isPrefix(true).build());
+
+// Every key in the table; the key is ignored.
+var all = watch.watch(table, fromUtf8String(""), WatchOption.builder().isAll(true).build());
+```
+<!-- /tabs -->
 
 ## Replay from a revision
 
 Set `start_revision` to receive the history from that revision on, followed by live
 events. Without it, only the changes made after the watcher was created are sent.
 
-```bash
-grpcurl -insecure -d @ 127.0.0.1:8443 regatta.v1.Watch/Watch <<EOF
+<!-- tabs -->
+```bash title="arq"
+arq -t armada-test watch --rev 100 key_1
+```
+```bash title="grpcurl"
+grpcurl -plaintext -d @ 127.0.0.1:8443 regatta.v1.Watch/Watch <<EOF
 {"create_request": {
     "table": "$(echo -n "armada-test" | base64)",
     "key": "$(echo -n "key_1" | base64)",
     "start_revision": 100}}
 EOF
 ```
-
-```bash
-arq --table armada-test watch --rev 100 key_1
+```go title="Go"
+for resp, err := range table.Watch(ctx, "key_1", client.WithRev(100)) {
+    if err != nil {
+        return err
+    }
+    for _, ev := range resp.Events {
+        fmt.Printf("%s %s = %s (revision %d)\n", ev.Type, ev.Kv.Key, ev.Kv.Value, ev.Kv.ModRevision)
+    }
+}
 ```
+```java title="Java"
+try (var watcher = client.getWatchClient().watch(table, fromUtf8String("key_1"),
+        WatchOption.builder().withStartRevision(100).build())) {
+    while (watcher.hasNext()) {
+        for (WatchEvent event : watcher.next().events()) {
+            System.out.println(event.type() + " " + event.kv().key() + " = " + event.kv().value()
+                    + " (revision " + event.kv().modRevision() + ")");
+        }
+    }
+}
+```
+<!-- /tabs -->
 
 History is available from the revision after the table's history floor, which follows the
 compaction of the Raft log. When a cross-cluster recovery rebuilds a table from a snapshot,
@@ -85,6 +153,35 @@ the floor moves to the snapshot's revision, because a snapshot holds only the la
 of each key. A watcher that needs a revision at or below the floor is canceled with
 `compact_revision` set to the first available revision, the floor + 1. The client should read the current
 state with Range and start a new watch from a recent revision.
+
+The clients report this as an error that carries the first available revision:
+
+<!-- tabs -->
+```go title="Go"
+for resp, err := range table.Watch(ctx, "key_1", client.WithRev(100)) {
+    var compacted *client.CompactedError
+    if errors.As(err, &compacted) {
+        // History before compacted.CompactRevision is gone: re-read with Get, then watch again.
+        return resync(ctx, compacted.CompactRevision)
+    }
+    if err != nil {
+        return err
+    }
+    process(resp.Events)
+}
+```
+```java title="Java"
+try (var watcher = client.getWatchClient().watch(table, fromUtf8String("key_1"),
+        WatchOption.builder().withStartRevision(100).build())) {
+    while (watcher.hasNext()) {
+        process(watcher.next().events());
+    }
+} catch (CompactedException e) {
+    // History before e.getCompactRevision() is gone: re-read with get, then watch again.
+    resync(e.getCompactRevision());
+}
+```
+<!-- /tabs -->
 
 ## Previous values
 

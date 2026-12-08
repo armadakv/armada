@@ -15,51 +15,79 @@ official client libraries.
 Creating and deleting tables is only possible on a leader cluster; followers replicate table
 changes automatically. Listing tables works on both leader and follower clusters.
 
-### Using `arctl`
-
 The Tables API (and the Maintenance API) is served by the API server on the API address
-(`--api.address`, default port `8443`). Point `arctl` at that address; the scheme selects the
-transport (`http`/`unix` for plaintext, `https`/`unixs` for TLS):
+(`--api.address`, default port `8443`). `arctl` connects to `http://127.0.0.1:8443` by default; pass
+`--address` for another server, where the scheme selects the transport (`http`/`unix` for plaintext,
+`https`/`unixs` for TLS). The client examples assume a client connected as described in the
+[User Guide](../user_guide/index.md#connecting).
 
-```bash
-# Create a table
-arctl --address=http://127.0.0.1:8443 tables create my-table
+### Create a Table
 
-# List all tables
-arctl --address=http://127.0.0.1:8443 tables list
-
-# Delete a table
-arctl --address=http://127.0.0.1:8443 tables delete my-table
+<!-- tabs -->
+```bash title="arctl"
+arctl tables create my-table
 ```
+```bash title="grpcurl"
+grpcurl -plaintext \
+  -d '{"name": "my-table"}' \
+  127.0.0.1:8443 regatta.v1.Tables/Create
+```
+```go title="Go"
+_, err := c.CreateTable(ctx, "my-table")
+```
+```java title="Java"
+client.getTablesClient().createTable("my-table");
+```
+<!-- /tabs -->
+
+### List Tables
+
+<!-- tabs -->
+```bash title="arctl"
+arctl tables list
+```
+```bash title="grpcurl"
+grpcurl -plaintext 127.0.0.1:8443 regatta.v1.Tables/List
+```
+```go title="Go"
+resp, err := c.ListTables(ctx)
+if err != nil {
+    return err
+}
+for _, t := range resp.Tables {
+    fmt.Println(t.Name, t.ID)
+}
+```
+```java title="Java"
+for (TableInfo t : client.getTablesClient().listTables().tables()) {
+    System.out.println(t.name() + " " + t.id());
+}
+```
+<!-- /tabs -->
+
+### Delete a Table
+
+<!-- tabs -->
+```bash title="arctl"
+arctl tables delete my-table
+```
+```bash title="grpcurl"
+grpcurl -plaintext \
+  -d '{"name": "my-table"}' \
+  127.0.0.1:8443 regatta.v1.Tables/Delete
+```
+```go title="Go"
+_, err := c.DeleteTable(ctx, "my-table")
+```
+```java title="Java"
+client.getTablesClient().deleteTable("my-table");
+```
+<!-- /tabs -->
 
 `arctl` also honours the global `--ca`, `--cert`, `--key`, and `--token` flags (see the
 [CLI reference](cli/arctl.md)). Use an `https`/`unixs` address when the Tables API is protected
 by a token — tokens are only sent over secure connections — or when the API port requires mutual
 TLS (pass `--cert`/`--key`). Pass `--format=json` to `arctl tables list` for machine-readable output.
-
-### Using grpcurl
-
-#### Create a Table
-
-```bash
-grpcurl -plaintext \
-  -d '{"name": "my-table"}' \
-  127.0.0.1:8443 regatta.v1.Tables/Create
-```
-
-#### List Tables
-
-```bash
-grpcurl -plaintext 127.0.0.1:8443 regatta.v1.Tables/List
-```
-
-#### Delete a Table
-
-```bash
-grpcurl -plaintext \
-  -d '{"name": "my-table"}' \
-  127.0.0.1:8443 regatta.v1.Tables/Delete
-```
 
 > **Warning:**
 > Deleting a table is permanent. All data stored in the table will be lost.
@@ -74,20 +102,22 @@ The Tables API can be protected with a static token. Set `--tables.token` when s
 armada leader --tables.token=my-secret-token ...
 ```
 
-Clients must then include the token as a gRPC metadata header:
+Clients must then send the token as `authorization: Bearer <token>` gRPC metadata. With `arctl`, pass it
+with the `--token` flag over a TLS (`https`) address:
 
-```bash
+<!-- tabs -->
+```bash title="arctl"
+arctl --address=https://127.0.0.1:8443 --token=my-secret-token tables create my-table
+```
+```bash title="grpcurl"
 grpcurl -plaintext \
   -H 'authorization: Bearer my-secret-token' \
   -d '{"name": "my-table"}' \
   127.0.0.1:8443 regatta.v1.Tables/Create
 ```
+<!-- /tabs -->
 
-With `arctl`, pass the token via the `--token` flag over a TLS (`https`) address:
-
-```bash
-arctl --address=https://127.0.0.1:8443 --token=my-secret-token tables create my-table
-```
+The Go and Java clients have no option for the Tables API token yet.
 
 If `--tables.token` is not set, no authentication is required for the Tables API.
 

@@ -127,27 +127,51 @@ The changelog pull request needs a one-time setup. Store a GitHub App token or a
 A pull request opened with the default `GITHUB_TOKEN` does not trigger the required checks and cannot be merged.
 If the checks are still missing, close and reopen the pull request.
 
-## Running Documentation Site Locally
+## Writing Documentation
 
-This documentation site is powered by [Jekyll](https://jekyllrb.com).
-First, install Jekyll and [bundler](https://bundler.io):
+The pages in [`docs/`](https://github.com/armadakv/armada/tree/master/docs) are published by the
+[armadakv/site](https://github.com/armadakv/site) project, with one documentation version per release tag
+plus `main` for the default branch. The site is rebuilt when `docs/` changes on the default branch and when a
+release is published.
 
-```bash
-gem install bundler jekyll
-```
-
-Then, install the necessary gems:
-
-```bash
-cd ./docs
-bundle install
-```
-
-Last, run Jekyll in the root of the repository:
+To preview your changes, check out the site next to this repository and start it. It reads the docs from the
+sibling `armada` checkout:
 
 ```bash
-make serve-docs
+git clone https://github.com/armadakv/site.git ../site
+cd ../site
+npm ci
+npm run dev
 ```
+
+### Code examples
+
+Show an operation in every way users run it: `arq` or `arctl`, grpcurl, and the Go and Java clients. Put the
+variants between `<!-- tabs -->` and `<!-- /tabs -->` and the site renders them as one block with a tab each.
+The tab label is the fence's `title` attribute, else the name of its language. On GitHub the variants show
+one after another.
+
+````markdown
+<!-- tabs -->
+```bash title="arq"
+arq -t armada-test get key_1
+```
+```bash title="grpcurl"
+grpcurl -plaintext "-d={...}" 127.0.0.1:8443 regatta.v1.KV/Range
+```
+```go title="Go"
+resp, err := table.Get(ctx, "key_1")
+```
+```java title="Java"
+GetResponse resp = kv.get(table, fromUtf8String("key_1"));
+```
+<!-- /tabs -->
+````
+
+Use the same labels (`arq`, `arctl`, `grpcurl`, `Go`, `Java`) everywhere: a reader's choice of tab applies to
+every block that has it. Only fenced code blocks and blank lines may sit between the markers. Client snippets
+assume the connection set up in the [User Guide](user_guide/index.md#connecting) (`ctx`, `c`, and `table` in Go;
+`client`, `kv`, and `table` in Java).
 
 ## Useful links
 
