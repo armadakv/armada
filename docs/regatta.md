@@ -42,7 +42,7 @@ with no code changes needed.
 Armada retains many `regatta`-prefixed identifiers as a historical artifact of its origin:
 
 * **gRPC service names** — `regatta.v1.KV`, `regatta.v1.Tables`, `regatta.v1.Cluster`, etc.
-* **Prometheus metric prefixes** — `regatta_*`
+* **Prometheus metric prefixes** — `regatta_*` until v0.5.2; metrics now use the `armada_` prefix
 * **Helm chart name** — published as `regatta/regatta` (the chart will be renamed in a future release)
 * **Docker image path** — still published under the `regatta` org on GHCR
 

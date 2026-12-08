@@ -75,14 +75,14 @@ func NewManager(
 
 	replicationIndexGauge := prometheus.NewGaugeVec(
 		prometheus.GaugeOpts{
-			Name: "regatta_replication_index",
-			Help: "Regatta replication index",
+			Name: "armada_replication_index",
+			Help: "Armada replication index",
 		}, []string{"role", "table"},
 	)
 	replicationLeaseGauge := prometheus.NewGaugeVec(
 		prometheus.GaugeOpts{
-			Name: "regatta_replication_leased",
-			Help: "Regatta replication has the worker table leased",
+			Name: "armada_replication_leased",
+			Help: "Armada replication has the worker table leased",
 		}, []string{"table"},
 	)
 
