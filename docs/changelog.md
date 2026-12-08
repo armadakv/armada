@@ -11,6 +11,36 @@ Release sections are generated from merged pull request titles when a release is
 [Contributing](contributing.md#release-notes). The same notes become the body of the GitHub release,
 where the maintainer adds the highlights and upgrade notes by hand.
 
+## v0.5.2 - 2026-12-08
+
+### Breaking changes
+
+- use the armada_ prefix for all metrics ([f3a45f3](https://github.com/armadakv/armada/commit/f3a45f3437f28b7abbe2ae55fd77bf9f0ee7c579))
+  Prometheus metric names changed; update dashboards and alerting rules.
+- use the armada_ prefix for all metrics ([#224](https://github.com/armadakv/armada/pull/224))
+
+### Features
+
+- add missing arq rev comparisons functionallity ([#218](https://github.com/armadakv/armada/pull/218))
+- **arq:** add --to-key and document read consistency ([#220](https://github.com/armadakv/armada/pull/220))
+- add an install script for the CLIs and release checksums ([#222](https://github.com/armadakv/armada/pull/222))
+- use the armada_ prefix for all metrics ([#224](https://github.com/armadakv/armada/pull/224))
+
+### Documentation
+
+- add support for doc tabs and improve example docs ([#219](https://github.com/armadakv/armada/pull/219))
+- **arq:** scope linearizable reads to the connected cluster ([#221](https://github.com/armadakv/armada/pull/221))
+- fix stale Helm, client, and image references ([#223](https://github.com/armadakv/armada/pull/223))
+
+<details markdown="1">
+<summary>Other commits (1)</summary>
+
+Commits that are part of a merged PR but not named by its title, for example commits of stacked PRs.
+
+- support ---prefixed keys in transaction operations ([ea2c8b5](https://github.com/armadakv/armada/commit/ea2c8b5a2c3d5dbe4372b24ca80f0f0c1a923f64))
+
+</details>
+
 ## v0.5.1 - 2026-12-04
 
 ### About this release
