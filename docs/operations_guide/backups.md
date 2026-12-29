@@ -43,7 +43,22 @@ from Armada leader cluster running on `127.0.0.1:8443`.
 
 The [`armada-backup` Helm chart](https://github.com/armadakv/charts/tree/master/charts/armada-backup) runs a CronJob
 that periodically creates a backup and pushes it to an S3 bucket. It is published in the same
-`https://armadakv.github.io/charts` repository as `armada/armada-backup`.
+`https://armadakv.github.io/charts` repository as `armada/armada-backup`:
+
+```bash
+helm install armada-backup armada/armada-backup \
+  --set source.address=armada-api:8443 \
+  --set source.token.secretKind=ref \
+  --set source.token.value=armada-maintenance-token \
+  --set source.ca.secretKind=ref \
+  --set source.ca.value=armada-api-cert \
+  --set sink.bucket=s3://my-bucket/armada
+```
+
+The leader must run with `maintenance.enabled: true`; the job reads its token from the `armada-maintenance-token`
+secret and uploads each backup to `<sink.bucket>/<yy-mm-dd-HH-MM>/`. The job needs S3 credentials: annotate the
+ServiceAccount the chart creates with `serviceAccount.annotations` (e.g. `eks.amazonaws.com/role-arn` for IRSA), or
+use an existing one with `serviceAccount.create: false` and `serviceAccount.name` (chart 0.1.2 and later).
 
 ### Shared-Store Snapshot Exporter
 
