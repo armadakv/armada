@@ -25,6 +25,7 @@ Community tools include:
 
 ## UI consoles
 * [console](https://github.com/armadakv/console) — official web UI for querying, monitoring, and administration of an Armada cluster.
+  Deploy it with the `armada/armada-console` Helm chart, see [Deploying to Kubernetes](operations_guide/deploying_to_kubernetes.md#deploying-the-console).
 
 ## Client libraries
 The official client libraries live in the [armadakv/client](https://github.com/armadakv/client) monorepo. The Go and

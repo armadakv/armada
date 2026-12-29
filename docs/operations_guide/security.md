@@ -124,6 +124,9 @@ Optionally restrict to a specific CN or hostname:
   --api.allowed-hostname=client.example.com
 ```
 
+With the Helm chart, set `api.tls.clientCertAuth: true`, see
+[API client certificates](deploying_to_kubernetes.md#api-client-certificates).
+
 Clients such as `arctl` connect to an mTLS-protected API port by presenting their client
 certificate over an `https` (or `unixs`) address:
 
